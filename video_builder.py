@@ -1,4 +1,4 @@
-"""
+""""
 video_builder.py
 ================
 Assembles the final video from:
