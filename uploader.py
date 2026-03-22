@@ -180,10 +180,44 @@ def upload_to_facebook(video_path, title, description):
         return None
     
     try:
-        page_id = config.FACEBOOK_PAGE_ID
         access_token = config.FACEBOOK_PAGE_ACCESS_TOKEN
+
+        # Step 1: Get the real Page ID from the API using the access token.
+        # The numeric ID in .env might be a profile ID, not the Page ID.
+        # This call returns all pages managed by this token.
+        pages_resp = requests.get(
+            "https://graph.facebook.com/v19.0/me/accounts",
+            params={"access_token": access_token},
+            timeout=15
+        )
         
-        url = f"https://graph-video.facebook.com/{page_id}/videos"
+        page_id = None
+        page_token = access_token  # fallback to user token
+        
+        if pages_resp.status_code == 200:
+            pages_data = pages_resp.json().get("data", [])
+            if pages_data:
+                # Use the first page found, or match by ID if configured
+                configured_id = str(config.FACEBOOK_PAGE_ID)
+                for page in pages_data:
+                    if page.get("id") == configured_id or configured_id in page.get("name",""):
+                        page_id = page["id"]
+                        page_token = page["access_token"]  # use page-specific token
+                        break
+                if not page_id:
+                    # Just use the first page
+                    page_id = pages_data[0]["id"]
+                    page_token = pages_data[0]["access_token"]
+                print(f"[FACEBOOK] Using Page ID: {page_id}")
+            else:
+                print("[FACEBOOK] No pages found. Using ID from .env")
+                page_id = config.FACEBOOK_PAGE_ID
+        else:
+            print(f"[FACEBOOK] Could not fetch pages ({pages_resp.status_code}), using .env ID")
+            page_id = config.FACEBOOK_PAGE_ID
+
+        # Step 2: Upload the video to the page
+        url = f"https://graph-video.facebook.com/v19.0/{page_id}/videos"
         
         with open(video_path, "rb") as video_file:
             response = requests.post(
@@ -191,22 +225,23 @@ def upload_to_facebook(video_path, title, description):
                 data={
                     "title": title,
                     "description": description,
-                    "access_token": access_token,
+                    "access_token": page_token,
                     "published": "true"
                 },
                 files={"source": video_file},
-                timeout=300  # 5 minutes timeout for large files
+                timeout=300
             )
         
         if response.status_code == 200:
             data = response.json()
             video_id = data.get("id")
             print(f"[FACEBOOK] Upload complete! Video ID: {video_id}")
-            print(f"[FACEBOOK] View at: https://www.facebook.com/video/{video_id}")
+            print(f"[FACEBOOK] View at: https://www.facebook.com/{page_id}/videos/{video_id}")
             return video_id
         else:
             print(f"[FACEBOOK] Upload failed: {response.status_code}")
             print(f"[FACEBOOK] Error: {response.text}")
+            print("[FACEBOOK] TIP: Make sure your token has 'pages_manage_posts' permission")
             return None
             
     except Exception as e:
@@ -361,4 +396,91 @@ def upload_everywhere(youtube_video, tiktok_video, script, thumbnail_path=None):
         status = "SUCCESS" if vid_id else "FAILED/SKIPPED"
         print(f"{platform.upper()}: {status} (ID: {vid_id})")
     
+    return results
+
+def upload_shorts_to_youtube(shorts_video_path, title, description, tags):
+    """Upload a vertical video as a YouTube Short (auto-detected by YouTube if 9:16 and <60s)."""
+    if "#shorts" not in title.lower():
+        shorts_title = title[:52] + " #Shorts"
+    else:
+        shorts_title = title
+    shorts_description = f"#Shorts #Viral #Trending\n\n{description}"
+    print(f"[YT SHORTS] Uploading Short: {shorts_title}")
+    return upload_to_youtube(
+        video_path=shorts_video_path,
+        title=shorts_title,
+        description=shorts_description,
+        tags=tags + ["Shorts", "YouTubeShorts", "viral", "trending"],
+        thumbnail_path=None
+    )
+
+
+def upload_everywhere_v2(youtube_video, tiktok_video, script, thumbnail_path=None,
+                         shorts_video=None):
+    """
+    Upload ALL formats to ALL platforms simultaneously.
+    - YouTube: Main landscape + Shorts (two separate uploads)
+    - Facebook: Landscape + Reel (shorts)
+    - TikTok: Portrait video
+    """
+    print("\n[UPLOADER] Starting uploads — Landscape + Shorts to all platforms...")
+
+    title = script.get("youtube_title", "Amazing Video")
+    description = script.get("youtube_description", "Check this out!")
+    tags = script.get("youtube_tags", [])
+
+    results = {}
+
+    print("\n--- YOUTUBE (Main) ---")
+    yt_id = upload_to_youtube(youtube_video, title, description, tags, thumbnail_path)
+    results["youtube_main"] = yt_id
+    if yt_id:
+        print(f"  ✅ https://www.youtube.com/watch?v={yt_id}")
+
+    print("\n--- YOUTUBE SHORTS ---")
+    if shorts_video and os.path.exists(shorts_video):
+        yt_shorts_id = upload_shorts_to_youtube(shorts_video, title, description, tags)
+        results["youtube_shorts"] = yt_shorts_id
+        if yt_shorts_id:
+            print(f"  ✅ https://www.youtube.com/shorts/{yt_shorts_id}")
+    else:
+        print("  No shorts video, skipping")
+        results["youtube_shorts"] = None
+
+    print("\n--- FACEBOOK (Main Video) ---")
+    fb_id = upload_to_facebook(youtube_video, title, description)
+    results["facebook"] = fb_id
+
+    print("\n--- FACEBOOK REEL ---")
+    if shorts_video and os.path.exists(shorts_video):
+        fb_reel_id = upload_to_facebook(shorts_video, title[:50] + " #Reels", description)
+        results["facebook_reel"] = fb_reel_id
+    else:
+        results["facebook_reel"] = None
+
+    print("\n--- TIKTOK ---")
+    tiktok_source = shorts_video if shorts_video and os.path.exists(shorts_video) else tiktok_video
+    if tiktok_source:
+        tt_id = upload_to_tiktok(tiktok_source, title)
+        results["tiktok"] = tt_id
+    else:
+        print("  No portrait video, skipping")
+        results["tiktok"] = None
+
+    print("\n" + "=" * 55)
+    print("  UPLOAD SUMMARY")
+    print("=" * 55)
+    labels = {
+        "youtube_main":   "YouTube Main   ",
+        "youtube_shorts": "YouTube Shorts ",
+        "facebook":       "Facebook Video ",
+        "facebook_reel":  "Facebook Reel  ",
+        "tiktok":         "TikTok         ",
+    }
+    for key, label in labels.items():
+        vid_id = results.get(key)
+        status = "✅ SUCCESS" if vid_id else "❌ FAILED/SKIPPED"
+        print(f"  {label}: {status}")
+    print("=" * 55)
+
     return results

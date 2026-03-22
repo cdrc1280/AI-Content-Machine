@@ -1,162 +1,84 @@
 """
-scheduler.py
-============
-Runs the AI Content Machine automatically on a schedule.
-Once this is running, you don't need to do anything.
+scheduler.py  (v2)
+Runs the content machine automatically on a schedule.
+Supports multiple videos per run, multiple runs per day.
 
-Default: Runs once every day at 9:00 AM.
-You can change the schedule below.
-
-HOW TO KEEP IT RUNNING:
-  Option A (Local computer): Just keep this terminal open
-  Option B (VPS/Server):     Use 'screen' or 'tmux' so it runs in background
-  Option C (Free GitHub Actions): See SETUP.md for instructions
-
-Run with:   python scheduler.py
+Run continuously:    python scheduler.py
+Run once now:        python scheduler.py --now
+Run 3 videos now:    python scheduler.py --now --count=3
 """
 
-import schedule
-import time
-import datetime
-import logging
-import sys
+import schedule, time, datetime, logging, sys
+from main import run_batch
 
-from main import run_once
-
-# ---- LOGGING SETUP ----
-# This creates a log file so you can see what happened while you were sleeping
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s [%(levelname)s] %(message)s',
+    format="%(asctime)s [%(levelname)s] %(message)s",
     handlers=[
-        logging.FileHandler("content_machine.log"),   # Save to file
-        logging.StreamHandler(sys.stdout)             # Also print to screen
+        logging.FileHandler("content_machine.log"),
+        logging.StreamHandler(sys.stdout)
     ]
 )
 logger = logging.getLogger(__name__)
 
+# ── SCHEDULE CONFIG ──────────────────────────────────────────
+# How many different videos to make each run
+VIDEOS_PER_RUN = 2          # change to 3, 5, 10 etc.
 
-# ============================================================
-# SCHEDULE CONFIGURATION
-# Change these times to control when videos are posted
-# ============================================================
-
-# What time to post each day (24-hour format)
-DAILY_POST_TIME = "09:00"     # 9:00 AM every day
-
-# Optional: Post multiple times per day (comment out what you don't need)
-# MORNING_POST_TIME = "08:00"
-# EVENING_POST_TIME = "20:00"
-
-# Optional: Post only on weekdays
-# (change 'every().day' to 'every().monday' etc.)
+# When to run each day (24h format, Philippines time)
+SCHEDULE = [
+    "08:00",   # morning batch
+    "18:00",   # evening batch
+]
+# ─────────────────────────────────────────────────────────────
 
 
-def scheduled_job():
-    """
-    This function runs on the schedule.
-    It calls the main pipeline and logs the result.
-    """
-    logger.info("=" * 50)
-    logger.info("SCHEDULED JOB STARTED")
-    logger.info("=" * 50)
-    
+def scheduled_job(count=VIDEOS_PER_RUN):
+    logger.info(f"SCHEDULED JOB STARTED — {count} video(s)")
     try:
-        result = run_once(dry_run=False)
-        
-        if result and result.get("status") == "success":
-            topic = result.get("topic", {}).get("video_title", "Unknown")
-            duration = result.get("duration_seconds", 0)
-            logger.info(f"SUCCESS: '{topic}' created in {duration}s")
+        results = run_batch(num_videos=count, dry_run=False)
+        if results:
+            success = sum(1 for r in results if r.get("status") == "success")
+            logger.info(f"JOB COMPLETE: {success}/{count} succeeded")
         else:
-            logger.error("Job failed or returned no result")
-            
+            logger.error("Job returned no results")
     except Exception as e:
-        logger.error(f"Unhandled error in scheduled job: {e}")
+        logger.error(f"Job failed: {e}")
         import traceback
         logger.error(traceback.format_exc())
 
 
 def run_scheduler():
-    """
-    Set up and start the scheduler.
-    This runs forever (until you stop it with Ctrl+C).
-    """
-    logger.info("AI Content Machine Scheduler Starting...")
-    logger.info(f"Scheduled to run daily at: {DAILY_POST_TIME}")
-    logger.info("Press Ctrl+C to stop\n")
-    
-    # Schedule the job
-    schedule.every().day.at(DAILY_POST_TIME).do(scheduled_job)
-    
-    # Uncomment for twice-daily posting:
-    # schedule.every().day.at(MORNING_POST_TIME).do(scheduled_job)
-    # schedule.every().day.at(EVENING_POST_TIME).do(scheduled_job)
-    
-    # Show next scheduled run time
-    next_run = schedule.next_run()
-    logger.info(f"Next run scheduled for: {next_run}")
-    
-    # Run immediately if --now flag is passed
+    logger.info("AI Content Machine Scheduler v2 starting...")
+    logger.info(f"Videos per run: {VIDEOS_PER_RUN}")
+    logger.info(f"Scheduled times: {SCHEDULE}")
+
+    for t in SCHEDULE:
+        schedule.every().day.at(t).do(scheduled_job)
+        logger.info(f"  Scheduled at {t} every day")
+
+    # Count total videos per day
+    total_per_day = len(SCHEDULE) * VIDEOS_PER_RUN
+    logger.info(f"Total videos per day: {total_per_day} ({len(SCHEDULE)} runs x {VIDEOS_PER_RUN})")
+
+    # Run immediately if --now flag
     if "--now" in sys.argv:
-        logger.info("--now flag detected. Running immediately...")
-        scheduled_job()
-    
-    # Main loop: check the schedule every minute
+        count = VIDEOS_PER_RUN
+        for arg in sys.argv:
+            if arg.startswith("--count="):
+                try:
+                    count = int(arg.split("=")[1])
+                except ValueError:
+                    pass
+        logger.info(f"--now flag: running {count} video(s) immediately...")
+        scheduled_job(count=count)
+
+    logger.info("Waiting for scheduled times. Press Ctrl+C to stop.\n")
+
     while True:
         schedule.run_pending()
-        time.sleep(60)  # Check every 60 seconds
-
-
-# ============================================================
-# GitHub Actions YAML (for FREE cloud scheduling)
-# Save this as .github/workflows/daily_video.yml
-# ============================================================
-GITHUB_ACTIONS_YAML = """
-# .github/workflows/daily_video.yml
-# This runs your content machine for FREE on GitHub's servers
-# every day at 9:00 AM UTC (adjust cron for your timezone)
-
-name: Daily AI Video
-
-on:
-  schedule:
-    - cron: '0 1 * * *'   # 1:00 AM UTC = 9:00 AM Philippines time
-  workflow_dispatch:        # Also allows manual trigger from GitHub
-
-jobs:
-  create-video:
-    runs-on: ubuntu-latest
-    
-    steps:
-    - uses: actions/checkout@v3
-    
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.11'
-    
-    - name: Install dependencies
-      run: |
-        sudo apt-get install -y ffmpeg
-        pip install -r requirements.txt
-    
-    - name: Run content machine
-      env:
-        ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-        FACEBOOK_PAGE_ACCESS_TOKEN: ${{ secrets.FACEBOOK_PAGE_ACCESS_TOKEN }}
-        FACEBOOK_PAGE_ID: ${{ secrets.FACEBOOK_PAGE_ID }}
-        TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
-        YOUTUBE_TOKEN_JSON: ${{ secrets.YOUTUBE_TOKEN_JSON }}
-      run: python main.py
-"""
+        time.sleep(60)
 
 
 if __name__ == "__main__":
-    # Print the GitHub Actions YAML if requested
-    if "--github-yaml" in sys.argv:
-        print(GITHUB_ACTIONS_YAML)
-        sys.exit(0)
-    
     run_scheduler()

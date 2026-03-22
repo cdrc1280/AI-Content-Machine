@@ -35,16 +35,16 @@ SCRIPT_LANGUAGE = os.getenv("SCRIPT_LANGUAGE", "en")
 CHANNEL_NICHE = os.getenv("CHANNEL_NICHE", "")
 
 # ---- Video Specs ----
-# YouTube / Facebook: Landscape 1920x1080 (16:9)
-YOUTUBE_WIDTH = 1920
-YOUTUBE_HEIGHT = 1080
+# YouTube / Facebook: 1280x720 (HD, much lighter on RAM than 1920x1080)
+YOUTUBE_WIDTH = 1280
+YOUTUBE_HEIGHT = 720
 
-# TikTok: Portrait 1080x1920 (9:16)
-TIKTOK_WIDTH = 1080
-TIKTOK_HEIGHT = 1920
+# TikTok: Portrait 720x1280 (9:16)
+TIKTOK_WIDTH = 720
+TIKTOK_HEIGHT = 1280
 
 # Video duration target in seconds
-VIDEO_DURATION_SECONDS = 60  # 60-second videos work great for all platforms
+VIDEO_DURATION_SECONDS = 60
 
 # Output folders (will be created automatically)
 OUTPUT_DIR = "output"
@@ -55,9 +55,9 @@ THUMBNAILS_DIR = f"{OUTPUT_DIR}/thumbnails"
 
 # Supported TTS voices (Microsoft Edge TTS - all FREE)
 TTS_VOICES = {
-    "en_male":   "en-US-GuyNeural",       # English male
-    "en_female": "en-US-JennyNeural",     # English female (sounds natural)
-    "ph_female": "fil-PH-BlessicaNeural", # Filipino female
-    "ph_male":   "fil-PH-AngeloNeural",   # Filipino male
+    "en_male":   "en-US-GuyNeural",
+    "en_female": "en-US-JennyNeural",
+    "ph_female": "fil-PH-BlessicaNeural",
+    "ph_male":   "fil-PH-AngeloNeural",
 }
 DEFAULT_VOICE = TTS_VOICES["en_female"]

@@ -1,0 +1,120 @@
+{
+  "title": "Bathala vs Zeus: The God War Begins (Ep 1)",
+  "genre": "Epic Mythology Story",
+  "total_duration_seconds": 60,
+  "narration_style": "Deep cinematic narrator voice \u2014 think epic movie trailer energy with dramatic pauses, building intensity, and one perfectly timed moment of modern Filipino humor ('Zeus really said copy-paste sa prayers? Grabe naman.')",
+  "scenes": [
+    {
+      "scene_number": 1,
+      "scene_name": "Hook",
+      "duration_seconds": 8,
+      "narration": "What if the Filipino god of creation\u2026 declared war on Mount Olympus? This is the story Zeus never wanted you to hear.",
+      "on_screen_text": "BATHALA DECLARED WAR",
+      "visual_description": "Dramatic dark storm clouds swirling over ancient mountain peak with massive lightning strikes illuminating golden temple ruins at night cinematic aerial shot",
+      "pacing": "fast"
+    },
+    {
+      "scene_number": 2,
+      "scene_name": "Setup / Point 1",
+      "duration_seconds": 10,
+      "narration": "In the void between worlds, Bathala \u2014 supreme deity of the ancient Tagalog \u2014 discovered a theft spanning millennia. Zeus had been hijacking prayers meant for forgotten gods across every mythology. Zeus really said copy-paste sa prayers? Grabe naman.",
+      "on_screen_text": "ZEUS STOLE THEIR PRAYERS",
+      "visual_description": "Ethereal cosmic void with swirling nebula and golden light beams flowing toward a massive Greek marble temple dark fantasy atmosphere divine energy streams",
+      "pacing": "medium"
+    },
+    {
+      "scene_number": 3,
+      "scene_name": "Point 2",
+      "duration_seconds": 10,
+      "narration": "Bathala summoned Urduja \u2014 an immortal warrior-priestess of legend \u2014 and forged a thunderbolt inscribed with ancient baybayin curses. He hurled it straight through the golden gates of Olympus.",
+      "on_screen_text": "THE CURSE WAS SENT",
+      "visual_description": "Massive golden lightning bolt crackling with ancient glowing script symbols striking enormous ornate golden gates with explosive impact sparks and divine fire cinematic slow motion",
+      "pacing": "medium"
+    },
+    {
+      "scene_number": 4,
+      "scene_name": "Point 3 / Big Reveal",
+      "duration_seconds": 10,
+      "narration": "Zeus sent Thanatos, the god of death, to silence the uprising. But waiting in the shadows was Lakan Araw \u2014 the golden sun-knight. And here is the truth history buried: Lapu-Lapu, the hero who slew Magellan \u2014 was Lakan Araw in mortal form. That battle was the first strike of the God War.",
+      "on_screen_text": "LAPU-LAPU WAS A GOD",
+      "visual_description": "Dramatic sunrise golden light silhouette of armored warrior standing on tropical beach shoreline with ancient battleships in background waves crashing epic hero reveal cinematic",
+      "pacing": "fast"
+    },
+    {
+      "scene_number": 5,
+      "scene_name": "Point 4 / Climax",
+      "duration_seconds": 10,
+      "narration": "Three thousand years of preparation. And now \u2014 every sky across every mythology cracked open simultaneously. The heavens shattered. The God War\u2026 has begun.",
+      "on_screen_text": "EVERY SKY BROKE OPEN",
+      "visual_description": "Apocalyptic sky cracking open with massive fractures of blinding golden light splitting across dark crimson clouds multiple lightning storms converging over ancient world ruins cinematic wide shot",
+      "pacing": "fast"
+    },
+    {
+      "scene_number": 6,
+      "scene_name": "Call to Action",
+      "duration_seconds": 12,
+      "narration": "Episode two drops next week \u2014 and the gods of Norse, Egyptian, and Hindu mythology enter the war. Subscribe and hit that bell. The pantheons are rising. Which side are you on?",
+      "on_screen_text": "SUBSCRIBE FOR EPISODE 2",
+      "visual_description": "Cinematic subscribe button animation with golden divine light particles floating around notification bell icon epic dark background with faint silhouettes of multiple god figures",
+      "pacing": "medium"
+    }
+  ],
+  "full_narration": "What if the Filipino god of creation\u2026 declared war on Mount Olympus? This is the story Zeus never wanted you to hear. In the void between worlds, Bathala \u2014 supreme deity of the ancient Tagalog \u2014 discovered a theft spanning millennia. Zeus had been hijacking prayers meant for forgotten gods across every mythology. Zeus really said copy-paste sa prayers? Grabe naman. Bathala summoned Urduja \u2014 an immortal warrior-priestess of legend \u2014 and forged a thunderbolt inscribed with ancient baybayin curses. He hurled it straight through the golden gates of Olympus. Zeus sent Thanatos, the god of death, to silence the uprising. But waiting in the shadows was Lakan Araw \u2014 the golden sun-knight. And here is the truth history buried: Lapu-Lapu, the hero who slew Magellan \u2014 was Lakan Araw in mortal form. That battle was the first strike of the God War. Three thousand years of preparation. And now \u2014 every sky across every mythology cracked open simultaneously. The heavens shattered. The God War\u2026 has begun. Episode two drops next week \u2014 and the gods of Norse, Egyptian, and Hindu mythology enter the war. Subscribe and hit that bell. The pantheons are rising. Which side are you on?",
+  "shorts": {
+    "total_duration_seconds": 30,
+    "scenes": [
+      {
+        "scene_number": 1,
+        "scene_name": "Hook",
+        "duration_seconds": 8,
+        "narration": "What if the Filipino god of creation declared war on Mount Olympus? Zeus was stealing prayers from every forgotten god \u2014 and Bathala found out.",
+        "on_screen_text": "BATHALA DECLARED WAR",
+        "visual_description": "Dramatic dark storm clouds swirling over ancient mountain peak with massive lightning strikes illuminating golden temple ruins at night cinematic aerial shot"
+      },
+      {
+        "scene_number": 2,
+        "scene_name": "Best Point",
+        "duration_seconds": 14,
+        "narration": "Here's what history buried. Lapu-Lapu \u2014 the Filipino hero who killed Magellan \u2014 was actually Lakan Araw, the golden sun-knight, in mortal form. That battle in 1521? It was the first strike of the God War \u2014 hidden in plain sight for five hundred years.",
+        "on_screen_text": "LAPU-LAPU WAS A GOD",
+        "visual_description": "Dramatic sunrise golden light silhouette of armored warrior standing on tropical beach shoreline with ancient battleships in background waves crashing epic hero reveal cinematic"
+      },
+      {
+        "scene_number": 3,
+        "scene_name": "CTA",
+        "duration_seconds": 8,
+        "narration": "The heavens just cracked open. Follow now \u2014 Episode 2 drops next week. The God War has begun.",
+        "on_screen_text": "FOLLOW FOR EPISODE 2",
+        "visual_description": "Apocalyptic sky cracking open with blinding golden light and subscribe button animation with notification bell cinematic dark epic background"
+      }
+    ],
+    "full_narration": "What if the Filipino god of creation declared war on Mount Olympus? Zeus was stealing prayers from every forgotten god \u2014 and Bathala found out. Here's what history buried. Lapu-Lapu \u2014 the Filipino hero who killed Magellan \u2014 was actually Lakan Araw, the golden sun-knight, in mortal form. That battle in 1521? It was the first strike of the God War \u2014 hidden in plain sight for five hundred years. The heavens just cracked open. Follow now \u2014 Episode 2 drops next week. The God War has begun."
+  },
+  "youtube_title": "Bathala vs Zeus: The God War Begins (Ep 1)",
+  "youtube_description": "EPISODE 1: THE PRAYER THIEF \u2014 What happens when Bathala, the supreme god of Filipino mythology, discovers Zeus has been stealing prayers from every forgotten pantheon? The God War begins. \ud83d\udd31\u26a1\n\nThis is the first episode of PANTHEON WARS \u2014 an epic 6-part mythology series where gods from Filipino, Greek, Norse, and Roman legends collide in a war that will reshape every world.\n\nCharacters: Bathala \u2022 Zeus \u2022 Urduja \u2022 Lakan Araw \u2022 Thanatos\n\nTHE REVEAL: Lapu-Lapu \u2014 the real historical Filipino hero who defeated Magellan in 1521 \u2014 was actually Lakan Araw in mortal form. The God War was already happening inside real history.\n\n\u2694\ufe0f New episode every week. Subscribe and hit the bell \u2014 the gods are watching.\n\n#Bathala #Zeus #FilipinoMythology #GreekGods #PantheonWars #MythologyBattle #PhilippineGods #EpicMythology #GodWar #TagalogMyths #LapuLapu #Urduja #LakanAraw #Thanatos #MythologyExplained",
+  "youtube_tags": [
+    "bathala",
+    "zeus",
+    "filipino mythology",
+    "greek gods",
+    "mythology battle",
+    "philippine gods",
+    "epic story",
+    "god war",
+    "tagalog mythology",
+    "urduja",
+    "lakan araw",
+    "lapu-lapu",
+    "thanatos",
+    "pantheon wars",
+    "mythology explained",
+    "philippine history",
+    "ancient gods",
+    "mount olympus",
+    "baybayin",
+    "magellan"
+  ],
+  "shorts_title": "Lapu-Lapu Was Actually a GOD \ud83d\udd31\u26a1 #Bathala #shorts #viral #mythology #filipino",
+  "thumbnail_text": "BATHALA DESTROYS OLYMPUS",
+  "thumbnail_color_scheme": "deep black and molten gold with electric blue lightning accents \u2014 divine epic contrast"
+}

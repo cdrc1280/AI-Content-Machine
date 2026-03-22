@@ -1,0 +1,53 @@
+[
+  {
+    "idea": {
+      "genre_id": "greek_gods",
+      "genre_name": "Epic Mythology Story",
+      "concept_title": "Bathala challenges Zeus for the throne of all gods \u2014 and the forgotten war between mythologies begins",
+      "youtube_title": "Bathala vs Zeus: The God War Begins (Ep 1)",
+      "hook": "What if the Filipino god of creation declared war on Mount Olympus?",
+      "description": "In the void between worlds, BATHALA \u2014 the supreme deity of the ancient Tagalog \u2014 discovers that ZEUS has been stealing prayers meant for forgotten gods across every mythology. Bathala summons URDUJA, a legendary immortal warrior-priestess, and sends a thunderbolt wrapped in a baybayin curse straight into the gates of Olympus. Zeus, enraged, dispatches his enforcer THANATOS to silence the uprising \u2014 but waiting in the shadows is LAKAN ARAW, the golden sun-knight of the Philippine pantheon, who has been preparing for this war for three thousand years. Episode 1 ends with every mythology's sky cracking open simultaneously.",
+      "script_style": "Deep cinematic narrator voice \u2014 think epic movie trailer energy with dramatic pauses, building intensity, and one perfectly timed moment of modern Filipino humor ('Zeus really said copy-paste sa prayers? Grabe naman.')",
+      "visual_style": "cinematic epic, ancient ruins, dramatic lightning, golden light",
+      "search_queries": [
+        "epic thunder lightning sky cinematic",
+        "ancient temple ruins golden hour dramatic",
+        "volcanic eruption ocean storm epic aerial",
+        "ancient warrior statue dramatic lighting",
+        "galaxy stars cosmic explosion cinematic",
+        "tropical jungle waterfall dramatic fog"
+      ],
+      "tags": [
+        "bathala",
+        "zeus",
+        "filipino mythology",
+        "greek gods",
+        "mythology battle",
+        "philippine gods",
+        "epic story",
+        "god war",
+        "tagalog mythology",
+        "urduja"
+      ],
+      "youtube_description": "EPISODE 1: THE PRAYER THIEF \u2014 What happens when Bathala, the supreme god of Filipino mythology, discovers Zeus has been stealing prayers from every forgotten pantheon? The God War begins. \ud83d\udd31\u26a1\n\nThis is the first episode of PANTHEON WARS \u2014 an epic 6-part mythology series where gods from Filipino, Greek, Norse, and Roman legends collide in a war that will reshape every world.\n\nCharacters: Bathala \u2022 Zeus \u2022 Urduja \u2022 Lakan Araw \u2022 Thanatos\n\n#Bathala #Zeus #FilipinoMythology #GreekGods #PantheonWars #MythologyBattle #PhilippineGods #EpicMythology #GodWar #TagalogMyths\n\nNew episode every week. Subscribe and hit the bell \u2014 the gods are watching.",
+      "series_title": "PANTHEON WARS: When Mythologies Collide",
+      "episode_number": 1,
+      "character_names": [
+        "Bathala",
+        "Zeus",
+        "Urduja",
+        "Lakan Araw",
+        "Thanatos",
+        "Mayari"
+      ],
+      "surprise_element": "The episode reveals that Lapu-Lapu \u2014 the real historical Filipino hero \u2014 was actually Lakan Araw in mortal form, and his defeat of Magellan was the first battle of the God War hidden in plain sight inside actual history"
+    },
+    "status": "error",
+    "video_id": "20260322_091234_1",
+    "script_path": "output\\script_20260322_091234_1.json",
+    "main_audio": "output/audio\\main_20260322_091234_1.mp3",
+    "shorts_audio": "output/audio\\shorts_20260322_091234_1.mp3",
+    "youtube_video": "output/videos\\main_20260322_091234_1_youtube.mp4",
+    "error": "cannot access local variable 'concatenate_videoclips' where it is not associated with a value"
+  }
+]
