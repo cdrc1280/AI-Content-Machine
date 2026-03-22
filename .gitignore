@@ -5,3 +5,10 @@ output/images/
 *.mp4
 *.mov
 *.avi
+
+youtube_token.json
+*.json
+*token*.json
+*secret*.json
+.env
+credentials.json
