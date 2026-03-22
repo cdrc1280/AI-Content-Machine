@@ -111,7 +111,7 @@ RESPOND ONLY IN THIS JSON FORMAT (no extra text, no markdown):
 }}"""
 
     message = client.messages.create(
-        model="claude-opus-4-6",
+        model="claude-sonnet-4-5",
         max_tokens=2000,
         messages=[{"role": "user", "content": prompt}]
     )

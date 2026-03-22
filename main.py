@@ -1,244 +1,211 @@
 """
-main.py
-=======
-THE MAIN BRAIN of the AI Content Machine.
-Run this file to create and upload one video.
-
-Workflow:
-  1. Find today's trending topic
-  2. Write the video script
-  3. Generate AI voiceover
-  4. Download stock footage
-  5. Build the video
-  6. Upload to YouTube + Facebook + TikTok
-
-Run manually:        python main.py
-Run with scheduler:  python scheduler.py
+main.py  (v2)
+Run one video:           python main.py
+Run 3 at once:           python main.py --count=3
+Test without uploading:  python main.py --dry-run
 """
 
-import os
-import sys
-import json
-import datetime
-from pathlib import Path
-
-# Import all our modules
+import os, sys, json, datetime
 import config
-import trend_finder
-import script_generator
+import idea_engine
+import script_generator_v2 as script_gen
 import tts_engine
 import media_fetcher
 import video_builder
-import uploader
+import shorts_builder
+from uploader import upload_everywhere_v2
 
 
 def create_output_dirs():
-    """Create all output directories if they don't exist."""
-    for directory in [
-        config.OUTPUT_DIR,
-        config.VIDEOS_DIR,
-        config.AUDIO_DIR,
-        config.IMAGES_DIR,
-        config.THUMBNAILS_DIR
-    ]:
-        os.makedirs(directory, exist_ok=True)
+    for d in [config.OUTPUT_DIR, config.VIDEOS_DIR,
+              config.AUDIO_DIR, config.IMAGES_DIR, config.THUMBNAILS_DIR]:
+        os.makedirs(d, exist_ok=True)
 
 
 def check_api_keys():
-    """
-    Verify that required API keys are set in .env
-    Warn about missing optional ones.
-    """
-    errors = []
-    warnings = []
-    
+    errors, warnings = [], []
     if not config.ANTHROPIC_API_KEY:
-        errors.append("ANTHROPIC_API_KEY is missing")
-    
+        errors.append("ANTHROPIC_API_KEY missing")
     if not config.PEXELS_API_KEY:
-        errors.append("PEXELS_API_KEY is missing")
-    
+        errors.append("PEXELS_API_KEY missing")
     if not config.FACEBOOK_PAGE_ACCESS_TOKEN:
-        warnings.append("FACEBOOK_PAGE_ACCESS_TOKEN not set — Facebook upload will be skipped")
-    
+        warnings.append("FACEBOOK_PAGE_ACCESS_TOKEN not set")
     if not config.TIKTOK_ACCESS_TOKEN:
-        warnings.append("TIKTOK_ACCESS_TOKEN not set — TikTok upload will be skipped")
-    
+        warnings.append("TIKTOK_ACCESS_TOKEN not set")
     if not os.path.exists(config.YOUTUBE_CLIENT_SECRETS_FILE):
-        warnings.append(f"{config.YOUTUBE_CLIENT_SECRETS_FILE} not found — YouTube upload will be skipped")
-    
+        warnings.append("client_secret.json not found")
     if errors:
-        print("\n[ERROR] Missing required API keys:")
-        for error in errors:
-            print(f"  - {error}")
-        print("\nPlease update your .env file. See .env.example for instructions.")
+        print("\n[ERROR] Missing required keys:")
+        for e in errors: print(f"  - {e}")
         return False
-    
     if warnings:
-        print("\n[WARNING] Some uploads will be skipped:")
-        for warning in warnings:
-            print(f"  - {warning}")
-    
+        print("\n[NOTE] Skipped platforms:")
+        for w in warnings: print(f"  - {w}")
     return True
 
 
-def run_once(dry_run=False):
-    """
-    Run the complete content creation pipeline once.
-    
-    Args:
-        dry_run: If True, skip uploading (just create the video locally)
-    
-    Returns:
-        Dictionary with results (topic chosen, video paths, upload results)
-    """
-    start_time = datetime.datetime.now()
-    timestamp = start_time.strftime("%Y%m%d_%H%M%S")
-    
-    print("\n" + "=" * 60)
-    print(f"  AI CONTENT MACHINE - Run at {start_time.strftime('%Y-%m-%d %H:%M:%S')}")
-    print("=" * 60 + "\n")
-    
-    # Step 0: Setup
-    create_output_dirs()
-    
-    if not check_api_keys():
-        return None
-    
-    results = {"timestamp": timestamp, "status": "running"}
-    
+def run_single_video(idea, video_id, dry_run=False):
+    result = {"idea": idea, "status": "running", "video_id": video_id}
+
     try:
-        # -------------------------------------------------------
-        # STEP 1: Find today's trending topic
-        # -------------------------------------------------------
-        print("\n📊 STEP 1: Finding today's trending topic...")
-        topic_data = trend_finder.find_todays_topic()
-        results["topic"] = topic_data
-        print(f"  ✅ Topic selected: {topic_data['topic']}")
-        
-        # -------------------------------------------------------
-        # STEP 2: Generate video script
-        # -------------------------------------------------------
-        print("\n✍️  STEP 2: Writing the video script...")
-        script = script_generator.generate_video_script(topic_data)
-        
-        # Save the script to a JSON file for reference
-        script_path = os.path.join(config.OUTPUT_DIR, f"script_{timestamp}.json")
+        print(f"\n{'='*60}")
+        print(f"  CREATING: {idea['youtube_title']}")
+        print(f"  GENRE:    {idea['genre_name']}")
+        print(f"{'='*60}\n")
+
+        # Step 1: Script (main 60s + shorts 30s)
+        print("Step 1/6: Writing script...")
+        script = script_gen.generate_script_from_idea(idea)
+        script_path = os.path.join(config.OUTPUT_DIR, f"script_{video_id}.json")
         with open(script_path, "w") as f:
             json.dump(script, f, indent=2)
-        
-        results["script_path"] = script_path
-        print(f"  ✅ Script written ({len(script['scenes'])} scenes)")
-        
-        # -------------------------------------------------------
-        # STEP 3: Generate AI voiceover (FREE with edge-tts)
-        # -------------------------------------------------------
-        print("\n🎙️  STEP 3: Generating AI voiceover...")
-        narration_text = script_generator.get_full_narration_text(script)
-        
-        audio_path = tts_engine.generate_voiceover(
-            text=narration_text,
-            output_filename=f"narration_{timestamp}.mp3"
+        result["script_path"] = script_path
+
+        # Step 2: Voiceovers
+        print("\nStep 2/6: Generating voiceovers (main + shorts)...")
+        main_audio = tts_engine.generate_voiceover(
+            script_gen.get_narration_text(script, for_shorts=False),
+            output_filename=f"main_{video_id}.mp3"
         )
-        results["audio_path"] = audio_path
-        print(f"  ✅ Voiceover generated")
-        
-        # -------------------------------------------------------
-        # STEP 4: Download stock footage (Landscape for YT/FB)
-        # -------------------------------------------------------
-        print("\n🎬 STEP 4: Fetching stock footage (landscape for YouTube/Facebook)...")
-        scene_videos = media_fetcher.fetch_all_scene_videos(script, for_tiktok=False)
-        print(f"  ✅ Downloaded {len(scene_videos)} scene clips")
-        
-        # -------------------------------------------------------
-        # STEP 5a: Build YouTube/Facebook video (1920x1080)
-        # -------------------------------------------------------
-        print("\n🎞️  STEP 5a: Building landscape video (YouTube/Facebook)...")
-        youtube_video_path = video_builder.build_video(
+        shorts_audio = tts_engine.generate_voiceover(
+            script_gen.get_narration_text(script, for_shorts=True),
+            output_filename=f"shorts_{video_id}.mp3"
+        )
+        result["main_audio"] = main_audio
+        result["shorts_audio"] = shorts_audio
+        print("  Voiceovers ready")
+
+        # Step 3: Fetch footage
+        print("\nStep 3/6: Fetching stock footage...")
+        landscape_clips = media_fetcher.fetch_all_scene_videos(script, for_tiktok=False)
+        shorts_stub = {"scenes": script["shorts"]["scenes"]}
+        portrait_clips = media_fetcher.fetch_all_scene_videos(shorts_stub, for_tiktok=True)
+
+        # Step 4a: Build landscape video
+        print("\nStep 4a/6: Building landscape video (YouTube/Facebook)...")
+        youtube_video = video_builder.build_video(
             script=script,
-            scene_videos=scene_videos,
-            audio_path=audio_path,
-            output_name=f"video_{timestamp}",
+            scene_videos=landscape_clips,
+            audio_path=main_audio,
+            output_name=f"main_{video_id}",
             for_tiktok=False
         )
-        results["youtube_video"] = youtube_video_path
-        print(f"  ✅ YouTube/Facebook video: {youtube_video_path}")
-        
-        # -------------------------------------------------------
-        # STEP 5b: Build TikTok video (1080x1920 portrait)
-        # -------------------------------------------------------
-        print("\n📱 STEP 5b: Fetching portrait footage and building TikTok video...")
-        tiktok_scene_videos = media_fetcher.fetch_all_scene_videos(script, for_tiktok=True)
-        
-        tiktok_video_path = video_builder.build_video(
+        result["youtube_video"] = youtube_video
+
+        # Step 4b: Build shorts video
+        print("\nStep 4b/6: Building shorts video (Shorts/TikTok/Reels)...")
+        shorts_video = shorts_builder.build_shorts_video(
             script=script,
-            scene_videos=tiktok_scene_videos,
-            audio_path=audio_path,
-            output_name=f"video_{timestamp}",
-            for_tiktok=True
+            scene_videos=portrait_clips,
+            audio_path=shorts_audio,
+            output_name=f"shorts_{video_id}"
         )
-        results["tiktok_video"] = tiktok_video_path
-        print(f"  ✅ TikTok video: {tiktok_video_path}")
-        
-        # -------------------------------------------------------
-        # STEP 5c: Create thumbnail
-        # -------------------------------------------------------
-        print("\n🖼️  Generating thumbnail...")
-        thumbnail_path = video_builder.create_thumbnail(
-            title=script['youtube_title'],
-            output_name=f"video_{timestamp}"
+        result["shorts_video"] = shorts_video
+
+        # Step 4c: Thumbnails
+        print("\nGenerating thumbnails...")
+        thumbnail = video_builder.create_thumbnail(
+            title=script.get("thumbnail_text", idea["youtube_title"]),
+            output_name=f"main_{video_id}"
         )
-        results["thumbnail"] = thumbnail_path
-        
-        # -------------------------------------------------------
-        # STEP 6: Upload to all platforms
-        # -------------------------------------------------------
+        result["thumbnail"] = thumbnail
+
+        # Step 5: Upload
         if dry_run:
-            print("\n⏭️  STEP 6: DRY RUN — Skipping upload")
-            print(f"  Videos are ready at:")
-            print(f"  YouTube/Facebook: {youtube_video_path}")
-            print(f"  TikTok: {tiktok_video_path}")
+            print(f"\nDRY RUN - files ready:")
+            print(f"  Landscape: {youtube_video}")
+            print(f"  Shorts:    {shorts_video}")
         else:
-            print("\n🚀 STEP 6: Uploading to YouTube, Facebook, and TikTok...")
-            upload_results = uploader.upload_everywhere(
-                youtube_video=youtube_video_path,
-                tiktok_video=tiktok_video_path,
+            print("\nStep 5/6: Uploading to all platforms...")
+            uploads = upload_everywhere_v2(
+                youtube_video=youtube_video,
+                tiktok_video=shorts_video,
                 script=script,
-                thumbnail_path=thumbnail_path
+                thumbnail_path=thumbnail,
+                shorts_video=shorts_video
             )
-            results["uploads"] = upload_results
-        
-        # Done!
-        end_time = datetime.datetime.now()
-        duration = (end_time - start_time).seconds
-        
-        results["status"] = "success"
-        results["duration_seconds"] = duration
-        
-        print("\n" + "=" * 60)
-        print(f"  ✅ COMPLETE! Total time: {duration} seconds ({duration//60}m {duration%60}s)")
-        print("=" * 60)
-        
-        return results
-        
+            result["uploads"] = uploads
+
+            series_data = idea.get("_series_data")
+            if series_data:
+                idea_engine.advance_series_episode(series_data["id"])
+
+        result["status"] = "success"
+        print(f"\nDONE: {idea['youtube_title']}")
+
     except Exception as e:
-        print(f"\n❌ ERROR: {str(e)}")
         import traceback
+        print(f"\nERROR: {e}")
         traceback.print_exc()
-        results["status"] = "error"
-        results["error"] = str(e)
-        return results
+        result["status"] = "error"
+        result["error"] = str(e)
+
+    return result
 
 
-# ---- ENTRY POINT ----
+def run_batch(num_videos=1, dry_run=False):
+    start = datetime.datetime.now()
+    timestamp = start.strftime("%Y%m%d_%H%M%S")
+
+    print("\n" + "=" * 60)
+    print(f"  AI CONTENT MACHINE v2 — {start.strftime('%Y-%m-%d %H:%M')}")
+    print(f"  Videos this run: {num_videos}")
+    print("=" * 60)
+
+    create_output_dirs()
+    if not check_api_keys():
+        return None
+
+    print(f"\nGenerating {num_videos} diverse video idea(s)...")
+    ideas = idea_engine.generate_unlimited_ideas(num_videos=num_videos)
+
+    if not ideas:
+        print("No ideas generated. Check your ANTHROPIC_API_KEY.")
+        return None
+
+    all_results = []
+    for i, idea in enumerate(ideas, 1):
+        print(f"\n\n{'#'*60}")
+        print(f"# VIDEO {i} of {num_videos}")
+        print(f"{'#'*60}")
+        result = run_single_video(
+            idea=idea,
+            video_id=f"{timestamp}_{i}",
+            dry_run=dry_run
+        )
+        all_results.append(result)
+
+    # Save report
+    report_path = os.path.join(config.OUTPUT_DIR, f"run_report_{timestamp}.json")
+    with open(report_path, "w") as f:
+        clean = []
+        for r in all_results:
+            r2 = dict(r)
+            if "idea" in r2:
+                r2["idea"] = {k: v for k, v in r2["idea"].items() if not k.startswith("_")}
+            clean.append(r2)
+        json.dump(clean, f, indent=2)
+
+    elapsed = (datetime.datetime.now() - start).seconds
+    success = sum(1 for r in all_results if r.get("status") == "success")
+
+    print(f"\n{'='*60}")
+    print(f"  ALL DONE  {success}/{num_videos} videos  |  {elapsed//60}m {elapsed%60}s")
+    print(f"  Report: {report_path}")
+    print(f"{'='*60}\n")
+
+    return all_results
+
+
 if __name__ == "__main__":
-    # Check for --dry-run flag (test without uploading)
     dry_run = "--dry-run" in sys.argv
-    
+    count = 1
+    for arg in sys.argv:
+        if arg.startswith("--count="):
+            try:
+                count = int(arg.split("=")[1])
+            except ValueError:
+                pass
     if dry_run:
-        print("Running in DRY RUN mode — videos will be created but NOT uploaded")
-    
-    result = run_once(dry_run=dry_run)
-    
-    if result:
-        print(f"\nFinal status: {result.get('status', 'unknown')}")
+        print("DRY RUN mode — videos created but NOT uploaded")
+    run_batch(num_videos=count, dry_run=dry_run)
