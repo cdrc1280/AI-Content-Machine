@@ -1,2 +1,7 @@
 client_secret.json
 .env
+output/videos/
+output/images/
+*.mp4
+*.mov
+*.avi
