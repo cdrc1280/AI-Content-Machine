@@ -1,316 +1,169 @@
 """
-idea_engine.py
-==============
-The UNLIMITED IDEA GENERATOR.
+idea_engine.py  (v3 — cost-optimised + art style genre bias)
+=============================================================
+Cost savings:
+  - Uses claude-haiku-4-5-20251001 for idea generation (10x cheaper than Opus)
+  - Caches Google Trends results for 6 hours (avoids repeated API calls)
+  - Only the final script generation uses Opus (in script_generator_v2.py)
 
-Never repeats the same type of video twice in a row.
-Pulls trends from Philippines → Asia → Global.
-Scans YouTube trending, TikTok viral topics, Facebook viral content.
-Supports series (10-episode arcs with same characters).
-Rotates across 20+ video genres automatically.
-
-Returns a rich "idea package" with:
-- Genre / format
-- Characters (for series)
-- Full concept
-- Script style instructions
-- Visual style guide
-- Series tracking (episode 1 of 10, etc.)
+Art style integration:
+  - generate_unlimited_ideas() accepts genre_overrides list
+  - When overrides provided, picks genres from that list 70% of the time
 """
 
 import json
+import re
 import random
 import os
 import datetime
+import unicodedata
 import anthropic
 import requests
 import config
 
-# ============================================================
-# 20+ CONTENT GENRES — system rotates through ALL of these
-# Never shows the same genre twice in a row
-# ============================================================
+# ── Cheap Haiku model for idea gen (10x less cost than Opus) ─────────────────
+IDEA_MODEL = "claude-haiku-4-5-20251001"
+
+# ── Trend cache (avoid hitting Google every run) ──────────────────────────────
+TREND_CACHE_FILE = "output/trend_cache.json"
+TREND_CACHE_HOURS = 6
+
+
+def _sanitize(text):
+    if not text:
+        return ""
+    for old, new in [("\u2019","'"),("\u2018","'"),("\u201c",'"'),("\u201d",'"')]:
+        text = text.replace(old, new)
+    text = text.encode("ascii", "ignore").decode("ascii")
+    text = "".join(ch for ch in text if unicodedata.category(ch)[0] != "C")
+    return text.strip()
+
+
+def _safe_parse(raw, context="idea"):
+    for fence in ["```json", "```"]:
+        if fence in raw:
+            parts = raw.split(fence, 1)
+            raw   = parts[1].split("```", 1)[0] if len(parts) > 1 else raw
+            break
+    raw = raw.strip()
+    raw = re.sub(r",\s*([}\]])", r"\1", raw)
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        pass
+    ob  = raw.count("{") - raw.count("}")
+    oq  = raw.count("[") - raw.count("]")
+    last = raw.rstrip().split("\n")[-1]
+    if len(re.findall(r'(?<!\\)"', last)) % 2 == 1:
+        raw += '"'
+    raw += "]" * max(oq, 0)
+    raw += "}" * max(ob, 0)
+    raw  = re.sub(r",\s*([}\]])", r"\1", raw)
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as e:
+        print(f"[IDEA] JSON parse failed ({context}): {e}")
+        raise
+
+
+# ── 22 CONTENT GENRES ─────────────────────────────────────────────────────────
 CONTENT_GENRES = [
-    # Funny / Entertainment
-    {
-        "id": "funny_cartoon",
-        "name": "Funny Cartoon Story",
-        "description": "Animated-style funny short story with cartoon characters",
-        "visual_style": "bright colorful cartoon animation, comic book style footage",
-        "tone": "silly, funny, unexpected twists",
-        "series_capable": True,
-        "search_terms": ["cartoon animation funny", "animated comedy", "funny cartoon"],
-    },
-    {
-        "id": "greek_gods",
-        "name": "Epic Mythology Story",
-        "description": "Dramatic retelling of myths — Greek, Norse, Filipino (Bathala, Lapu-Lapu), Roman",
-        "visual_style": "cinematic epic, ancient ruins, dramatic lightning, golden light",
-        "tone": "epic, dramatic, awe-inspiring, with modern humor twists",
-        "series_capable": True,
-        "search_terms": ["ancient greek ruins", "epic mythology", "ancient warrior", "dramatic lightning storm"],
-    },
-    {
-        "id": "filipino_folklore",
-        "name": "Filipino Folklore & Legends",
-        "description": "Aswang, Diwata, Engkanto, Bathala — Filipino mythology retold",
-        "visual_style": "dark mystical jungle, ancient Philippines, mystical forest",
-        "tone": "mysterious, dramatic, educational, pride-inducing",
-        "series_capable": True,
-        "search_terms": ["mystical forest", "ancient asian ruins", "dark jungle night", "supernatural glow"],
-    },
-    {
-        "id": "life_hacks",
-        "name": "Mind-Blowing Life Hack",
-        "description": "Surprisingly useful tricks people never knew existed",
-        "visual_style": "clean modern kitchen/home, satisfying before-after shots",
-        "tone": "surprising, informative, practical, relatable",
-        "series_capable": False,
-        "search_terms": ["life hack kitchen", "clever trick home", "satisfying organization"],
-    },
-    {
-        "id": "ai_mind_blow",
-        "name": "AI That Will Blow Your Mind",
-        "description": "Showcasing jaw-dropping AI tools or AI-generated art",
-        "visual_style": "futuristic digital interface, neural network visualization",
-        "tone": "amazed, futuristic, mind-blown, FOMO-inducing",
-        "series_capable": False,
-        "search_terms": ["artificial intelligence", "futuristic technology", "digital interface", "robot ai"],
-    },
-    {
-        "id": "satisfying_compilation",
-        "name": "Satisfying Compilation",
-        "description": "ASMR-style satisfying clips — slime, oddly satisfying, perfect loops",
-        "visual_style": "macro close-up, satisfying textures, perfect symmetry",
-        "tone": "calm, satisfying, hypnotic, no voiceover needed",
-        "series_capable": False,
-        "search_terms": ["satisfying slime", "oddly satisfying", "perfect loop", "asmr texture"],
-    },
-    {
-        "id": "dark_history",
-        "name": "Dark History Nobody Talks About",
-        "description": "Shocking real historical events told dramatically",
-        "visual_style": "old newspaper footage, black and white, dramatic reenactment",
-        "tone": "dark, shocking, educational, conspiracy-adjacent",
-        "series_capable": False,
-        "search_terms": ["historical archive footage", "black white old film", "dramatic history reenactment"],
-    },
-    {
-        "id": "animal_facts",
-        "name": "Unbelievable Animal Facts",
-        "description": "Wild facts about animals most people don't know",
-        "visual_style": "wildlife documentary, macro animal shots, nature footage",
-        "tone": "curious, surprising, fun, educational",
-        "series_capable": True,
-        "search_terms": ["wild animal nature", "underwater creature", "exotic animal", "wildlife documentary"],
-    },
-    {
-        "id": "money_secrets",
-        "name": "Money Secrets They Don't Teach You",
-        "description": "Financial tips, passive income, money mindset",
-        "visual_style": "clean minimalist money visualization, graphs, luxury lifestyle",
-        "tone": "authoritative, revealing, aspirational",
-        "series_capable": False,
-        "search_terms": ["money cash business", "financial charts", "luxury lifestyle", "investment success"],
-    },
-    {
-        "id": "philippines_pride",
-        "name": "Philippines Amazing Facts",
-        "description": "Things that make Filipinos proud — world records, history, achievements",
-        "visual_style": "beautiful Philippine scenery, underwater, rice terraces, islands",
-        "tone": "proud, inspiring, surprising, patriotic",
-        "series_capable": False,
-        "search_terms": ["philippines island beach", "rice terraces", "philippine sea", "beautiful philippines"],
-    },
-    {
-        "id": "space_mystery",
-        "name": "Space Mystery That Keeps Scientists Up",
-        "description": "Unexplained space phenomena, alien theories, cosmic mysteries",
-        "visual_style": "NASA footage, galaxy visualization, deep space imagery",
-        "tone": "mysterious, mind-expanding, philosophical",
-        "series_capable": False,
-        "search_terms": ["galaxy space stars", "planet nasa", "cosmic nebula", "universe deep space"],
-    },
-    {
-        "id": "motivational_story",
-        "name": "Rags to Riches True Story",
-        "description": "Real inspiring stories — from nothing to millions",
-        "visual_style": "cinematic before-after, success journey, inspirational footage",
-        "tone": "emotional, inspiring, relatable, aspirational",
-        "series_capable": False,
-        "search_terms": ["success journey business", "inspirational sunrise", "achievement celebration"],
-    },
-    {
-        "id": "scary_facts",
-        "name": "Scary Facts That Will Ruin Your Day",
-        "description": "Genuinely creepy true facts about everyday things",
-        "visual_style": "dark moody, horror adjacent, eerie lighting",
-        "tone": "creepy, unsettling but funny, clickbait horror",
-        "series_capable": False,
-        "search_terms": ["dark moody horror", "eerie abandoned building", "scary shadow"],
-    },
-    {
-        "id": "food_culture",
-        "name": "Food That Went Viral",
-        "description": "Viral food trends, weird food combos, food history",
-        "visual_style": "food close-up, colorful cuisine, street food market",
-        "tone": "mouth-watering, curious, foodie culture",
-        "series_capable": False,
-        "search_terms": ["viral food closeup", "street food market", "colorful cuisine cooking"],
-    },
-    {
-        "id": "cartoon_battle",
-        "name": "Epic Character Battle (Who Would Win)",
-        "description": "Fun comparison battles — Goku vs Superman, Thanos vs Zeus",
-        "visual_style": "battle arena, dramatic energy effects, versus screen",
-        "tone": "hype, competitive, debate-starter",
-        "series_capable": True,
-        "search_terms": ["epic battle arena", "dramatic energy explosion", "fighting competition"],
-    },
-    {
-        "id": "tech_future",
-        "name": "Future Tech Coming in 5 Years",
-        "description": "Real upcoming technology that sounds like sci-fi",
-        "visual_style": "futuristic city, hologram interfaces, advanced robotics",
-        "tone": "amazed, forward-thinking, FOMO",
-        "series_capable": False,
-        "search_terms": ["futuristic city hologram", "advanced robotics future", "smart city technology"],
-    },
-    {
-        "id": "psychology_trick",
-        "name": "Psychology Trick That Actually Works",
-        "description": "Dark psychology, mind tricks, persuasion secrets",
-        "visual_style": "mind visualization, brain imagery, subtle human interaction",
-        "tone": "clever, slightly dark, super useful",
-        "series_capable": False,
-        "search_terms": ["psychology mind brain", "human interaction office", "mental visualization"],
-    },
-    {
-        "id": "ocean_deep",
-        "name": "Deep Ocean Creature Nobody Has Seen",
-        "description": "Real deep sea creatures that look like alien monsters",
-        "visual_style": "deep ocean underwater, bioluminescent creatures, dark deep sea",
-        "tone": "terrifying, fascinating, nature horror",
-        "series_capable": False,
-        "search_terms": ["deep ocean underwater dark", "bioluminescent sea creature", "deep sea exploration"],
-    },
-    {
-        "id": "viral_trend_react",
-        "name": "Reacting to Today's Wildest Trend",
-        "description": "Commentary on whatever is viral right now",
-        "visual_style": "social media phone screen, trending app interfaces, reaction footage",
-        "tone": "relatable, funny, current, conversational",
-        "series_capable": False,
-        "search_terms": ["smartphone social media", "viral trending", "phone screen scrolling"],
-    },
-    {
-        "id": "hidden_places",
-        "name": "Hidden Places You Won't Believe Exist",
-        "description": "Secret locations, hidden gems — Philippines and worldwide",
-        "visual_style": "breathtaking landscapes, hidden waterfalls, secret caves",
-        "tone": "wonder, wanderlust, bucket-list energy",
-        "series_capable": False,
-        "search_terms": ["hidden waterfall cave", "secret beautiful place", "breathtaking landscape drone"],
-    },
-    {
-        "id": "funny_history",
-        "name": "Funny Moments in History",
-        "description": "Hilariously stupid things that actually happened in history",
-        "visual_style": "historical painting style, old illustration, period drama",
-        "tone": "funny, sarcastic, educational comedy",
-        "series_capable": False,
-        "search_terms": ["historical painting portrait", "vintage old photo", "period drama costume"],
-    },
-    {
-        "id": "bible_stories",
-        "name": "Epic Bible Story Retold",
-        "description": "Dramatic retelling of powerful Bible stories (David vs Goliath, etc.)",
-        "visual_style": "ancient biblical landscape, dramatic desert sunrise, ancient city",
-        "tone": "epic, spiritual, inspiring, dramatic",
-        "series_capable": True,
-        "search_terms": ["ancient desert biblical", "dramatic sunrise ancient ruins", "ancient warrior sword"],
-    },
+    {"id":"funny_cartoon","name":"Funny Cartoon Story","description":"Animated-style funny short story with cartoon characters","visual_style":"bright colorful cartoon animation, comic book style footage","tone":"silly, funny, unexpected twists","series_capable":True,"search_terms":["cartoon animation funny","animated comedy"]},
+    {"id":"greek_gods","name":"Epic Mythology Story","description":"Dramatic retelling of myths — Greek, Norse, Filipino, Roman","visual_style":"cinematic epic, ancient ruins, dramatic lightning, golden light","tone":"epic, dramatic, awe-inspiring, with modern humor twists","series_capable":True,"search_terms":["ancient greek ruins","epic mythology","ancient warrior"]},
+    {"id":"filipino_folklore","name":"Filipino Folklore & Legends","description":"Aswang, Diwata, Engkanto, Bathala — Filipino mythology retold","visual_style":"dark mystical jungle, ancient Philippines, mystical forest","tone":"mysterious, dramatic, educational, pride-inducing","series_capable":True,"search_terms":["mystical forest","ancient asian ruins","dark jungle night"]},
+    {"id":"life_hacks","name":"Mind-Blowing Life Hack","description":"Surprisingly useful tricks people never knew existed","visual_style":"clean modern kitchen/home, satisfying before-after shots","tone":"surprising, informative, practical, relatable","series_capable":False,"search_terms":["life hack kitchen","clever trick home","satisfying organization"]},
+    {"id":"ai_mind_blow","name":"AI That Will Blow Your Mind","description":"Showcasing jaw-dropping AI tools or AI-generated art","visual_style":"futuristic digital interface, neural network visualization","tone":"amazed, futuristic, mind-blown, FOMO-inducing","series_capable":False,"search_terms":["artificial intelligence","futuristic technology","digital interface"]},
+    {"id":"satisfying_compilation","name":"Satisfying Compilation","description":"ASMR-style satisfying clips — oddly satisfying, perfect loops","visual_style":"macro close-up, satisfying textures, perfect symmetry","tone":"calm, satisfying, hypnotic","series_capable":False,"search_terms":["satisfying slime","oddly satisfying","perfect loop"]},
+    {"id":"dark_history","name":"Dark History Nobody Talks About","description":"Shocking real historical events told dramatically","visual_style":"old newspaper footage, black and white, dramatic reenactment","tone":"dark, shocking, educational, conspiracy-adjacent","series_capable":False,"search_terms":["historical archive footage","black white old film","dramatic history"]},
+    {"id":"animal_facts","name":"Unbelievable Animal Facts","description":"Wild facts about animals most people dont know","visual_style":"wildlife documentary, macro animal shots, nature footage","tone":"curious, surprising, fun, educational","series_capable":True,"search_terms":["wild animal nature","underwater creature","exotic animal"]},
+    {"id":"money_secrets","name":"Money Secrets They Dont Teach You","description":"Financial tips, passive income, money mindset","visual_style":"clean minimalist money visualization, graphs, luxury lifestyle","tone":"authoritative, revealing, aspirational","series_capable":False,"search_terms":["money cash business","financial charts","luxury lifestyle"]},
+    {"id":"philippines_pride","name":"Philippines Amazing Facts","description":"Things that make Filipinos proud — world records, history, achievements","visual_style":"beautiful Philippine scenery, underwater, rice terraces, islands","tone":"proud, inspiring, surprising, patriotic","series_capable":False,"search_terms":["philippines island beach","rice terraces","philippine sea"]},
+    {"id":"space_mystery","name":"Space Mystery That Keeps Scientists Up","description":"Unexplained space phenomena, alien theories, cosmic mysteries","visual_style":"NASA footage, galaxy visualization, deep space imagery","tone":"mysterious, mind-expanding, philosophical","series_capable":False,"search_terms":["galaxy space stars","planet nasa","cosmic nebula"]},
+    {"id":"motivational_story","name":"Rags to Riches True Story","description":"Real inspiring stories — from nothing to millions","visual_style":"cinematic before-after, success journey, inspirational footage","tone":"emotional, inspiring, relatable, aspirational","series_capable":False,"search_terms":["success journey business","inspirational sunrise","achievement celebration"]},
+    {"id":"scary_facts","name":"Scary Facts That Will Ruin Your Day","description":"Genuinely creepy true facts about everyday things","visual_style":"dark moody, horror adjacent, eerie lighting","tone":"creepy, unsettling but funny, clickbait horror","series_capable":False,"search_terms":["dark moody horror","eerie abandoned building","scary shadow"]},
+    {"id":"food_culture","name":"Food That Went Viral","description":"Viral food trends, weird food combos, food history","visual_style":"food close-up, colorful cuisine, street food market","tone":"mouth-watering, curious, foodie culture","series_capable":False,"search_terms":["viral food closeup","street food market","colorful cuisine cooking"]},
+    {"id":"cartoon_battle","name":"Epic Character Battle Who Would Win","description":"Fun comparison battles — Goku vs Superman, Thanos vs Zeus","visual_style":"battle arena, dramatic energy effects, versus screen","tone":"hype, competitive, debate-starter","series_capable":True,"search_terms":["epic battle arena","dramatic energy explosion","fighting competition"]},
+    {"id":"tech_future","name":"Future Tech Coming in 5 Years","description":"Real upcoming technology that sounds like sci-fi","visual_style":"futuristic city, hologram interfaces, advanced robotics","tone":"amazed, forward-thinking, FOMO","series_capable":False,"search_terms":["futuristic city hologram","advanced robotics future","smart city technology"]},
+    {"id":"psychology_trick","name":"Psychology Trick That Actually Works","description":"Dark psychology, mind tricks, persuasion secrets","visual_style":"mind visualization, brain imagery, subtle human interaction","tone":"clever, slightly dark, super useful","series_capable":False,"search_terms":["psychology mind brain","human interaction office","mental visualization"]},
+    {"id":"ocean_deep","name":"Deep Ocean Creature Nobody Has Seen","description":"Real deep sea creatures that look like alien monsters","visual_style":"deep ocean underwater, bioluminescent creatures, dark deep sea","tone":"terrifying, fascinating, nature horror","series_capable":False,"search_terms":["deep ocean underwater dark","bioluminescent sea creature"]},
+    {"id":"viral_trend_react","name":"Reacting to Todays Wildest Trend","description":"Commentary on whatever is viral right now","visual_style":"social media phone screen, trending app interfaces, reaction footage","tone":"relatable, funny, current, conversational","series_capable":False,"search_terms":["smartphone social media","viral trending","phone screen scrolling"]},
+    {"id":"hidden_places","name":"Hidden Places You Wont Believe Exist","description":"Secret locations, hidden gems — Philippines and worldwide","visual_style":"breathtaking landscapes, hidden waterfalls, secret caves","tone":"wonder, wanderlust, bucket-list energy","series_capable":False,"search_terms":["hidden waterfall cave","secret beautiful place","breathtaking landscape drone"]},
+    {"id":"funny_history","name":"Funny Moments in History","description":"Hilariously stupid things that actually happened in history","visual_style":"historical painting style, old illustration, period drama","tone":"funny, sarcastic, educational comedy","series_capable":False,"search_terms":["historical painting portrait","vintage old photo","period drama costume"]},
+    {"id":"bible_stories","name":"Epic Bible Story Retold","description":"Dramatic retelling of powerful Bible stories","visual_style":"ancient biblical landscape, dramatic desert sunrise, ancient city","tone":"epic, spiritual, inspiring, dramatic","series_capable":True,"search_terms":["ancient desert biblical","dramatic sunrise ancient ruins","ancient warrior sword"]},
 ]
-
-# Trending source URLs to check for inspiration
-TREND_SOURCES = {
-    "youtube_ph": "https://www.youtube.com/feed/trending?gl=PH",
-    "youtube_us": "https://www.youtube.com/feed/trending?gl=US",
-}
-
-
-# ============================================================
-# SERIES TRACKER — remembers ongoing series
-# Saved in: output/series_tracker.json
-# ============================================================
 
 SERIES_FILE = "output/series_tracker.json"
 
+
 def load_series_tracker():
-    """Load the series tracking file (which series are ongoing)."""
     if os.path.exists(SERIES_FILE):
-        with open(SERIES_FILE, "r") as f:
-            return json.load(f)
+        try:
+            with open(SERIES_FILE) as f:
+                return json.load(f)
+        except Exception:
+            pass
     return {"active_series": [], "completed_series": [], "last_genres": []}
 
+
 def save_series_tracker(tracker):
-    """Save the series tracker."""
     os.makedirs("output", exist_ok=True)
     with open(SERIES_FILE, "w") as f:
         json.dump(tracker, f, indent=2)
 
-def get_genre_history():
-    """Get recently used genres so we don't repeat them."""
-    tracker = load_series_tracker()
-    return tracker.get("last_genres", [])
 
 def record_genre_used(genre_id):
-    """Record that a genre was used (keeps last 5)."""
     tracker = load_series_tracker()
     history = tracker.get("last_genres", [])
     history.append(genre_id)
-    tracker["last_genres"] = history[-5:]  # keep last 5 only
+    tracker["last_genres"] = history[-5:]
     save_series_tracker(tracker)
 
 
-# ============================================================
-# TREND SCRAPER — gets real trends from multiple sources
-# ============================================================
+# ── CACHED TREND FETCHER ──────────────────────────────────────────────────────
 
-def get_trends_from_all_sources():
+def get_trends_cached():
     """
-    Collect trending topics from multiple sources:
-    - Google Trends (Philippines → Global)
-    - YouTube trending titles (scraped)
-    - Fallback evergreen viral topics
-    
-    Returns a combined list of trending topics/keywords.
+    Get trending topics with 6-hour caching.
+    Avoids hitting Google Trends every single video run.
     """
-    all_trends = []
+    os.makedirs("output", exist_ok=True)
 
-    # Source 1: Google Trends Philippines
+    # Load cache
+    if os.path.exists(TREND_CACHE_FILE):
+        try:
+            with open(TREND_CACHE_FILE) as f:
+                cache = json.load(f)
+            cached_at = datetime.datetime.fromisoformat(cache["cached_at"])
+            age_hours = (datetime.datetime.now() - cached_at).seconds / 3600
+            if age_hours < TREND_CACHE_HOURS:
+                print(f"[IDEA] Using cached trends (age: {age_hours:.1f}h)")
+                return cache["trends"]
+        except Exception:
+            pass
+
+    # Fetch fresh trends
+    trends = []
+
     try:
         from pytrends.request import TrendReq
         pytrends = TrendReq(hl='en-US', tz=480)
-        ph_trends = pytrends.trending_searches(pn="philippines")[0].tolist()[:10]
-        all_trends.extend([(t, "PH Google Trends") for t in ph_trends])
-        print(f"[IDEA] Google PH trends: {ph_trends[:3]}...")
+        ph = pytrends.trending_searches(pn="philippines")[0].tolist()[:10]
+        trends.extend([(t, "PH Google") for t in ph])
+        print(f"[IDEA] Google PH: {ph[:3]}...")
     except Exception as e:
         print(f"[IDEA] Google Trends PH failed: {e}")
 
-    # Source 2: Google Trends Global
     try:
         from pytrends.request import TrendReq
         pytrends = TrendReq(hl='en-US', tz=0)
-        us_trends = pytrends.trending_searches(pn="united_states")[0].tolist()[:10]
-        all_trends.extend([(t, "US Google Trends") for t in us_trends])
-        print(f"[IDEA] Google US trends: {us_trends[:3]}...")
-    except Exception as e:
-        print(f"[IDEA] Google Trends US failed: {e}")
+        us = pytrends.trending_searches(pn="united_states")[0].tolist()[:8]
+        trends.extend([(t, "US Google") for t in us])
+    except Exception:
+        pass
 
-    # Source 3: Evergreen viral topics (always available as fallback)
+    # Always include evergreen topics
     evergreen = [
-        ("Filipinos react to world's weirdest jobs", "Evergreen PH"),
+        ("Filipinos react to worlds weirdest jobs", "Evergreen PH"),
         ("Ancient gods who would destroy each other", "Evergreen Myth"),
         ("Things only Filipinos understand", "Evergreen PH"),
         ("Deep sea creatures that look fake", "Evergreen Nature"),
@@ -319,221 +172,179 @@ def get_trends_from_all_sources():
         ("AI tools changing the world in 2025", "Evergreen Tech"),
         ("Hidden waterfalls in the Philippines", "Evergreen Travel"),
         ("Funniest misunderstandings in history", "Evergreen Comedy"),
-        ("Space discoveries that prove we're not alone", "Evergreen Space"),
+        ("Space discoveries that prove we are not alone", "Evergreen Space"),
         ("Foods that are illegal in some countries", "Evergreen Food"),
         ("Richest teenagers in the world right now", "Evergreen Finance"),
         ("Dark secrets of famous companies", "Evergreen Business"),
-        ("Animals with superpowers you didn't know about", "Evergreen Nature"),
-        ("Viral TikTok trends explained", "Evergreen Social"),
+        ("Animals with superpowers you didnt know about", "Evergreen Nature"),
     ]
-    all_trends.extend(evergreen)
+    trends.extend(evergreen)
 
-    return all_trends
+    # Save to cache
+    try:
+        with open(TREND_CACHE_FILE, "w") as f:
+            json.dump({"cached_at": datetime.datetime.now().isoformat(),
+                       "trends": trends}, f)
+    except Exception:
+        pass
+
+    return trends
 
 
-# ============================================================
-# MAIN IDEA GENERATOR
-# ============================================================
+# ── GENRE PICKER ──────────────────────────────────────────────────────────────
 
-def pick_genre_to_use(num_videos=1):
+def pick_genre(recent_genres, genre_overrides=None):
     """
-    Pick genres for this batch of videos.
-    - Avoids repeating last 5 genres
-    - If a series is active, continues it (30% chance)
-    - Otherwise picks fresh diverse genres
-    
-    Returns list of genre dicts.
+    Pick one genre.
+    If genre_overrides provided (from art style), use them 70% of the time.
     """
-    tracker = load_series_tracker()
+    if genre_overrides and random.random() < 0.70:
+        # Pick from style-preferred genres
+        available = [g for g in CONTENT_GENRES
+                     if g["id"] in genre_overrides
+                     and g["id"] not in recent_genres]
+        if not available:
+            available = [g for g in CONTENT_GENRES if g["id"] in genre_overrides]
+        if available:
+            return random.choice(available)
+
+    # Fallback: any genre not recently used
+    available = [g for g in CONTENT_GENRES if g["id"] not in recent_genres]
+    if not available:
+        available = CONTENT_GENRES
+    return random.choice(available)
+
+
+# ── MAIN IDEA GENERATOR ───────────────────────────────────────────────────────
+
+def generate_unlimited_ideas(num_videos=1, genre_overrides=None):
+    """
+    Generate video ideas using Haiku (cheap).
+    genre_overrides: list of genre IDs to prefer (from art_style_manager)
+    """
+    print(f"\n[IDEA ENGINE] Generating {num_videos} idea(s)...")
+
+    trends        = get_trends_cached()
+    trend_strings = [f"{t[0]} (from {t[1]})" for t in trends[:15]]
+
+    tracker      = load_series_tracker()
     recent_genres = tracker.get("last_genres", [])
     active_series = tracker.get("active_series", [])
 
-    selected_genres = []
+    # Use Haiku for fast, cheap idea generation
+    client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
+    ideas  = []
 
     for _ in range(num_videos):
-        # 30% chance to continue an active series
-        if active_series and random.random() < 0.3:
-            series = random.choice(active_series)
-            genre = next((g for g in CONTENT_GENRES if g["id"] == series["genre_id"]), None)
-            if genre:
-                selected_genres.append({"genre": genre, "series": series})
-                continue
-
-        # Pick a fresh genre not recently used
-        available = [g for g in CONTENT_GENRES if g["id"] not in recent_genres]
-        if not available:
-            available = CONTENT_GENRES  # reset if all used
-
-        genre = random.choice(available)
-        recent_genres.append(genre["id"])
-
-        # 20% chance to START a new series if genre supports it
+        # 25% chance to continue active series
         series_info = None
-        if genre["series_capable"] and random.random() < 0.2:
-            series_id = f"{genre['id']}_{datetime.datetime.now().strftime('%Y%m%d')}"
-            series_info = {
-                "id": series_id,
-                "genre_id": genre["id"],
-                "title": None,  # will be filled after script generation
-                "current_episode": 1,
-                "total_episodes": random.randint(5, 10),
-                "character_names": [],
-            }
-            active_series.append(series_info)
-            tracker["active_series"] = active_series
-            save_series_tracker(tracker)
-            print(f"[IDEA] Starting new series: {genre['name']} ({series_info['total_episodes']} episodes)")
+        if active_series and random.random() < 0.25:
+            series      = random.choice(active_series)
+            genre       = next((g for g in CONTENT_GENRES
+                                if g["id"] == series["genre_id"]), None)
+            series_info = series
+        else:
+            genre = pick_genre(recent_genres, genre_overrides)
 
-        selected_genres.append({"genre": genre, "series": series_info})
-
-    return selected_genres
-
-
-def generate_unlimited_ideas(num_videos=1):
-    """
-    Generate a list of fully fleshed-out video ideas.
-    Each idea includes genre, topic, script style, visual style, series info.
-    
-    This is the main function called by main.py.
-    
-    Args:
-        num_videos: How many different video ideas to generate
-    
-    Returns:
-        List of idea dictionaries
-    """
-    print(f"\n[IDEA ENGINE] Generating {num_videos} unlimited idea(s)...")
-
-    # Get current trends
-    trends = get_trends_from_all_sources()
-    trend_strings = [f"{t[0]} (from {t[1]})" for t in trends[:20]]
-
-    # Pick genres
-    genre_selections = pick_genre_to_use(num_videos)
-
-    # Ask Claude to generate full ideas for each genre
-    client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
-
-    ideas = []
-
-    for selection in genre_selections:
-        genre = selection["genre"]
-        series = selection.get("series")
+        if not genre:
+            genre = random.choice(CONTENT_GENRES)
 
         series_context = ""
-        if series:
-            if series["current_episode"] == 1:
-                series_context = f"""
-This is EPISODE 1 of a {series['total_episodes']}-episode series.
-Create memorable character names that will appear across all episodes.
-Make it a compelling story arc that fans will follow."""
+        if series_info:
+            ep = series_info.get("current_episode", 1)
+            if ep == 1:
+                series_context = f"This is EPISODE 1 of a {series_info['total_episodes']}-episode series. Create memorable characters."
             else:
-                series_context = f"""
-This is EPISODE {series['current_episode']} of '{series.get('title', 'the series')}'.
-Continue the storyline. Characters: {', '.join(series.get('character_names', []))}."""
+                series_context = f"This is EPISODE {ep} of '{series_info.get('title','the series')}'. Characters: {', '.join(series_info.get('character_names',[]))}."
 
-        prompt = f"""You are the world's most creative viral YouTube content director.
+        prompt = f"""Create ONE viral YouTube video idea.
 
-TODAY'S TRENDING TOPICS (for inspiration, not required to use directly):
-{chr(10).join(trend_strings[:15])}
-
-ASSIGNED GENRE: {genre['name']}
-Genre description: {genre['description']}
-Visual style: {genre['visual_style']}
-Tone: {genre['tone']}
+GENRE: {genre['name']} — {genre['description']}
+VISUAL STYLE: {genre['visual_style']}
+TONE: {genre['tone']}
 {series_context}
 
-CREATE ONE brilliant, VIRAL video idea in this genre.
-The idea should be:
-- Fresh and never seen before
-- Designed to make people STOP scrolling
-- Optimized for Philippines audience but globally enjoyable
-- Perfect for a 60-second faceless video (no real person on camera)
-- Use stock footage only (no AI-generated animation required)
+TRENDING TOPICS (use for inspiration):
+{chr(10).join(trend_strings[:8])}
 
-Respond ONLY in this exact JSON (no markdown, no extra text):
-{{
-  "genre_id": "{genre['id']}",
-  "genre_name": "{genre['name']}",
-  "concept_title": "The video's core concept in one line",
-  "youtube_title": "Viral YouTube title (max 60 chars, use numbers/power words)",
-  "hook": "The very first sentence that grabs attention in under 3 seconds",
-  "description": "What happens in this video (2-3 sentences)",
-  "script_style": "How the narrator should sound (e.g. 'dramatic whisper', 'excited energy', 'sarcastic comedian')",
-  "visual_style": "{genre['visual_style']}",
-  "search_queries": ["query1 for stock video", "query2 for stock video", "query3 for stock video"],
-  "tags": ["tag1", "tag2", "tag3", "tag4", "tag5", "tag6"],
-  "youtube_description": "SEO description with keywords",
-  "series_title": null,
-  "episode_number": null,
-  "character_names": [],
-  "surprise_element": "One unexpected twist or element that makes this video share-worthy"
-}}"""
+TARGET: Philippines audience, globally enjoyable. 60-second faceless video with stock footage.
 
-        message = client.messages.create(
-            model="claude-opus-4-6",
-            max_tokens=800,
-            messages=[{"role": "user", "content": prompt}]
-        )
+STRICT RULES:
+1. Raw JSON only. No markdown, no fences.
+2. No emoji anywhere.
+3. Use straight double-quotes only.
+4. No apostrophes — write dont, cant, wont, its.
+5. All values on ONE line.
 
-        response_text = message.content[0].text.strip()
-        if "```json" in response_text:
-            response_text = response_text.split("```json")[1].split("```")[0].strip()
-        elif "```" in response_text:
-            response_text = response_text.split("```")[1].split("```")[0].strip()
+Output this JSON:
+{{"genre_id":"{genre['id']}","genre_name":"{genre['name']}","concept_title":"one line concept","youtube_title":"viral title max 60 chars with numbers","hook":"attention grabbing opener no apostrophes","description":"2-3 sentences no apostrophes","script_style":"narrator style description","visual_style":"{genre['visual_style']}","search_queries":["query1","query2","query3"],"tags":["tag1","tag2","tag3","tag4","tag5"],"youtube_description":"seo description","series_title":null,"episode_number":null,"character_names":[],"surprise_element":"one twist that makes it shareable"}}"""
 
-        idea = json.loads(response_text)
-        idea["_genre_data"] = genre
-        idea["_series_data"] = series
+        try:
+            msg = client.messages.create(
+                model=IDEA_MODEL,
+                max_tokens=600,
+                messages=[{"role": "user", "content": prompt}]
+            )
+            raw  = msg.content[0].text.strip()
+            idea = _safe_parse(raw, context=f"idea for {genre['name']}")
 
-        # Update series tracking if this started a new series
-        if series and idea.get("series_title"):
-            tracker = load_series_tracker()
-            for s in tracker["active_series"]:
-                if s["id"] == series["id"]:
-                    s["title"] = idea["series_title"]
-                    s["character_names"] = idea.get("character_names", [])
-            save_series_tracker(tracker)
+            idea["_genre_data"]  = genre
+            idea["_series_data"] = series_info
 
-        # Record genre used
-        record_genre_used(genre["id"])
+            record_genre_used(genre["id"])
+            recent_genres.append(genre["id"])
 
-        print(f"[IDEA] ✅ Idea: {idea['youtube_title']}")
-        print(f"[IDEA]    Genre: {genre['name']}")
-        print(f"[IDEA]    Hook: {idea['hook'][:60]}...")
-        ideas.append(idea)
+            print(f"[IDEA] Idea: {idea['youtube_title']}")
+            print(f"[IDEA]  Genre: {genre['name']} | Hook: {idea.get('hook','')[:55]}...")
+            ideas.append(idea)
+
+        except Exception as e:
+            print(f"[IDEA] Failed for genre '{genre['name']}': {e}")
+            # Generate a safe fallback idea
+            ideas.append(_fallback_idea(genre))
 
     return ideas
 
 
+def _fallback_idea(genre):
+    """Safe fallback if Claude fails — uses a template."""
+    return {
+        "genre_id":       genre["id"],
+        "genre_name":     genre["name"],
+        "concept_title":  f"Amazing facts about {genre['name']}",
+        "youtube_title":  f"5 Facts About {genre['name']} That Will Shock You",
+        "hook":           "You wont believe these facts exist.",
+        "description":    f"Discover shocking facts about {genre['description']}.",
+        "script_style":   "energetic and engaging narrator",
+        "visual_style":   genre["visual_style"],
+        "search_queries": genre.get("search_terms", ["cinematic footage"])[:3],
+        "tags":           ["viral", "facts", "shocking", "educational"],
+        "youtube_description": f"Mind-blowing facts about {genre['name']}.",
+        "series_title":   None,
+        "episode_number": None,
+        "character_names": [],
+        "surprise_element": "The last fact will completely change how you see this topic.",
+        "_genre_data":    genre,
+        "_series_data":   None
+    }
+
+
 def advance_series_episode(series_id):
-    """Call this after a series episode is successfully uploaded."""
     tracker = load_series_tracker()
     for series in tracker["active_series"]:
         if series["id"] == series_id:
             series["current_episode"] += 1
             if series["current_episode"] > series["total_episodes"]:
-                # Series complete!
                 tracker["completed_series"].append(series)
-                tracker["active_series"] = [
-                    s for s in tracker["active_series"] if s["id"] != series_id
-                ]
-                print(f"[IDEA] Series '{series.get('title')}' COMPLETED!")
+                tracker["active_series"] = [s for s in tracker["active_series"]
+                                             if s["id"] != series_id]
+                print(f"[IDEA] Series complete: {series.get('title')}")
     save_series_tracker(tracker)
 
 
-# ---- TEST ----
 if __name__ == "__main__":
-    print("=" * 60)
-    print("TESTING UNLIMITED IDEA ENGINE")
-    print("=" * 60)
-
-    ideas = generate_unlimited_ideas(num_videos=3)
-
-    print(f"\n{'='*60}")
-    print(f"Generated {len(ideas)} ideas:")
+    print("Testing idea engine (Haiku model — cheap)...")
+    ideas = generate_unlimited_ideas(num_videos=2)
     for i, idea in enumerate(ideas, 1):
         print(f"\n{i}. {idea['youtube_title']}")
         print(f"   Genre: {idea['genre_name']}")
-        print(f"   Hook: {idea['hook']}")
-        print(f"   Surprise: {idea['surprise_element']}")
