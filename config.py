@@ -15,6 +15,12 @@ load_dotenv()
 # ---- AI / Script ----
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 
+# ---- Music (optional — for background music mixing) ----
+# Free key from https://pixabay.com/api/docs/ — leave blank to skip music
+# Or drop .mp3 files into assets/music/ for zero-cost local music
+PIXABAY_API_KEY = os.getenv("PIXABAY_API_KEY", "")
+MUSIC_VOLUME    = float(os.getenv("MUSIC_VOLUME", "0.12"))  # 0.0-1.0, under voiceover
+
 # ---- Media ----
 PEXELS_API_KEY = os.getenv("PEXELS_API_KEY", "")
 
@@ -52,6 +58,10 @@ VIDEOS_DIR = f"{OUTPUT_DIR}/videos"
 AUDIO_DIR = f"{OUTPUT_DIR}/audio"
 IMAGES_DIR = f"{OUTPUT_DIR}/images"
 THUMBNAILS_DIR = f"{OUTPUT_DIR}/thumbnails"
+
+# ---- Windows System Paths ----
+# We only define the STRING here. We do NOT import moviepy here.
+IMAGEMAGICK_BINARY = os.getenv("IMAGEMAGICK_BINARY", r"C:\Program Files\ImageMagick-7.1.1-Q16-HDRI\magick.exe")
 
 # Supported TTS voices (Microsoft Edge TTS - all FREE)
 TTS_VOICES = {

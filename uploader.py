@@ -12,8 +12,28 @@ You only need to set this up ONCE. After that it runs automatically.
 
 import os
 import json
+import time
 import requests
 import config
+
+
+def _retry(fn, max_attempts=3, delay=10, label="upload"):
+    """Retry a function up to max_attempts times with delay between tries."""
+    for attempt in range(1, max_attempts + 1):
+        try:
+            result = fn()
+            if result:
+                return result
+            if attempt < max_attempts:
+                print(f"[{label}] Attempt {attempt} returned None, retrying in {delay}s...")
+                time.sleep(delay)
+        except Exception as e:
+            if attempt < max_attempts:
+                print(f"[{label}] Attempt {attempt} failed ({e}), retrying in {delay}s...")
+                time.sleep(delay)
+            else:
+                print(f"[{label}] All {max_attempts} attempts failed: {e}")
+    return None
 
 # ============================================================
 # YOUTUBE UPLOADER
@@ -175,12 +195,20 @@ def upload_to_facebook(video_path, title, description):
     """
     print(f"[FACEBOOK] Uploading: {title}")
     
-    if not config.FACEBOOK_PAGE_ACCESS_TOKEN or not config.FACEBOOK_PAGE_ID:
-        print("[FACEBOOK] Missing PAGE_ACCESS_TOKEN or PAGE_ID in .env")
-        return None
-    
+    # Use token_manager for auto-refreshing tokens
     try:
+        from token_manager import get_active_token, get_active_page_id
+        access_token = get_active_token()
+        configured_page_id = get_active_page_id()
+    except Exception:
         access_token = config.FACEBOOK_PAGE_ACCESS_TOKEN
+        configured_page_id = config.FACEBOOK_PAGE_ID
+
+    if not access_token:
+        print("[FACEBOOK] No valid token. Run: python token_manager.py --setup YOUR_TOKEN")
+        return None
+
+    try:
 
         # Step 1: Get the real Page ID from the API using the access token.
         # The numeric ID in .env might be a profile ID, not the Page ID.
@@ -432,14 +460,16 @@ def upload_everywhere_v2(youtube_video, tiktok_video, script, thumbnail_path=Non
     results = {}
 
     print("\n--- YOUTUBE (Main) ---")
-    yt_id = upload_to_youtube(youtube_video, title, description, tags, thumbnail_path)
+    yt_id = _retry(lambda: upload_to_youtube(youtube_video, title, description, tags, thumbnail_path),
+                   label="YouTube Main")
     results["youtube_main"] = yt_id
     if yt_id:
         print(f"  ✅ https://www.youtube.com/watch?v={yt_id}")
 
     print("\n--- YOUTUBE SHORTS ---")
     if shorts_video and os.path.exists(shorts_video):
-        yt_shorts_id = upload_shorts_to_youtube(shorts_video, title, description, tags)
+        yt_shorts_id = _retry(lambda: upload_shorts_to_youtube(shorts_video, title, description, tags),
+                              label="YouTube Shorts")
         results["youtube_shorts"] = yt_shorts_id
         if yt_shorts_id:
             print(f"  ✅ https://www.youtube.com/shorts/{yt_shorts_id}")
@@ -448,7 +478,8 @@ def upload_everywhere_v2(youtube_video, tiktok_video, script, thumbnail_path=Non
         results["youtube_shorts"] = None
 
     print("\n--- FACEBOOK (Main Video) ---")
-    fb_id = upload_to_facebook(youtube_video, title, description)
+    fb_id = _retry(lambda: upload_to_facebook(youtube_video, title, description),
+                   label="Facebook Main")
     results["facebook"] = fb_id
 
     print("\n--- FACEBOOK REEL ---")

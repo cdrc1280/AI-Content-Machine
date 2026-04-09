@@ -1,103 +1,61 @@
 """
-video_builder.py
-================
-Assembles the final video from:
-- Stock video clips (one per scene)
-- AI voiceover audio (MP3)
-- On-screen text / captions
-- Thumbnail image
-
-Produces two versions:
-  - Landscape 1280x720 (YouTube + Facebook)
-  - Portrait 720x1280 (TikTok)
+video_builder.py  (v4 — art style + cinematic effects)
+=======================================================
+Builds the landscape video with:
+- Ken Burns effect per scene (slow pan/zoom)
+- Art-style-driven color grading (8 unique looks)
+- Cinematic letterbox (optional per style)
+- Film grain overlay
+- Smooth fade transitions
+- Word-by-word synced captions in style colors
+Output: 1280x720 MP4 (YouTube / Facebook)
 """
 
 import os
-import textwrap
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+import config
 
-# ---- COMPATIBILITY FIX ----
-# Pillow 10+ removed Image.ANTIALIAS — MoviePy 1.0.3 still uses it.
-# This line adds it back so MoviePy works correctly.
-if not hasattr(Image, 'ANTIALIAS'):
-    Image.ANTIALIAS = Image.LANCZOS
-# Pillow 10+ removed Image.ANTIALIAS — this patch restores it so
-# older libraries (like moviepy) still work without crashing.
-import PIL
+os.environ["IMAGEMAGICK_BINARY"] = config.IMAGEMAGICK_BINARY
+
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance
+import PIL.Image
+
 if not hasattr(PIL.Image, 'ANTIALIAS'):
     PIL.Image.ANTIALIAS = PIL.Image.LANCZOS
+if not hasattr(Image, 'ANTIALIAS'):
+    Image.ANTIALIAS = Image.LANCZOS
 
 from moviepy.editor import (
     VideoFileClip, AudioFileClip, CompositeVideoClip,
     concatenate_videoclips, ColorClip, ImageClip
 )
-import config
-
-# Fix for newer Pillow versions that removed ANTIALIAS
-try:
-    RESAMPLE = Image.Resampling.LANCZOS
-except AttributeError:
-    RESAMPLE = Image.LANCZOS
+from moviepy.video.fx.fadein import fadein
+from moviepy.video.fx.fadeout import fadeout
+from caption_engine import attach_captions_to_clip
+from video_effects import apply_all_style_effects, add_letterbox, build_vignette
 
 
-def create_text_overlay(text, video_width, video_height, font_size=55):
-    """
-    Create a text overlay image with the on-screen caption.
-    White text with black shadow, placed near the bottom.
-    """
-    img = Image.new("RGBA", (video_width, video_height), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-
-    max_chars = 28 if video_width > 900 else 18
-    lines = textwrap.wrap(text, width=max_chars)
-    text_block = "\n".join(lines)
-
-    # Try to load a bold system font
-    font = None
-    font_paths = [
-        "C:/Windows/Fonts/arialbd.ttf",          # Windows
-        "C:/Windows/Fonts/Arial_Bold.ttf",
-        "/System/Library/Fonts/Helvetica.ttc",    # macOS
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",  # Linux
-    ]
-    for fp in font_paths:
-        if os.path.exists(fp):
+def load_font(size):
+    for p in [
+        "C:/Windows/Fonts/arialbd.ttf",
+        "C:/Windows/Fonts/impact.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ]:
+        if os.path.exists(p):
             try:
-                font = ImageFont.truetype(fp, font_size)
-                break
+                return ImageFont.truetype(p, size)
             except Exception:
                 continue
-
-    if font is None:
-        font = ImageFont.load_default()
-
-    bbox = draw.multiline_textbbox((0, 0), text_block, font=font, align="center")
-    text_w = bbox[2] - bbox[0]
-    text_h = bbox[3] - bbox[1]
-
-    x = (video_width - text_w) // 2
-    y = video_height - text_h - 80
-
-    # Shadow
-    for ox, oy in [(3, 3), (-3, -3), (3, -3), (-3, 3)]:
-        draw.multiline_text((x + ox, y + oy), text_block, font=font,
-                            fill=(0, 0, 0, 210), align="center")
-    # Main white text
-    draw.multiline_text((x, y), text_block, font=font,
-                        fill=(255, 255, 255, 255), align="center")
-    return img
+    return ImageFont.load_default()
 
 
 def prepare_clip_for_scene(video_path, target_duration, target_width, target_height):
-    """
-    Load a stock video clip, resize + crop to target dimensions,
-    loop or trim to exact duration, strip original audio.
-    """
+    """Resize, crop, loop/trim a stock video clip."""
     try:
-        clip = VideoFileClip(video_path, target_resolution=(target_height, target_width))
-
-        clip_ratio = clip.w / clip.h
+        clip = VideoFileClip(video_path,
+                             target_resolution=(target_height, target_width))
+        clip_ratio   = clip.w / clip.h
         target_ratio = target_width / target_height
 
         if clip_ratio > target_ratio:
@@ -108,36 +66,34 @@ def prepare_clip_for_scene(video_path, target_duration, target_width, target_hei
             new_h = int(new_w / clip_ratio)
 
         clip = clip.resize((new_w, new_h))
+        clip = clip.crop(x_center=new_w // 2, y_center=new_h // 2,
+                         width=target_width, height=target_height)
 
-        clip = clip.crop(
-            x_center=new_w // 2,
-            y_center=new_h // 2,
-            width=target_width,
-            height=target_height
-        )
-
-        # Loop if shorter than needed
         if clip.duration < target_duration:
             repeats = int(target_duration / clip.duration) + 1
             clip = concatenate_videoclips([clip] * repeats)
 
-        clip = clip.subclip(0, target_duration)
-        clip = clip.without_audio()
-        return clip
+        return clip.subclip(0, target_duration).without_audio()
 
     except Exception as e:
-        print(f"[VIDEO] Error loading clip {video_path}: {e}")
-        # Return a plain dark fallback clip
-        return ColorClip(
-            size=(target_width, target_height),
-            color=(20, 20, 20),
-            duration=target_duration
-        )
+        print(f"[VIDEO] Error loading clip: {e}")
+        return ColorClip(size=(target_width, target_height),
+                         color=(20, 20, 20), duration=target_duration)
 
 
-def build_video(script, scene_videos, audio_path, output_name, for_tiktok=False):
+def build_video(script, scene_videos, audio_path, output_name,
+                for_tiktok=False, art_style=None, output_folder=None):
     """
-    Build the complete video: stock clips + voiceover + on-screen text.
+    Build the complete landscape or portrait video with full cinematic treatment.
+
+    Args:
+        script: Script dict
+        scene_videos: {scene_num: video_path}
+        audio_path: Path to MP3
+        output_name: Base filename
+        for_tiktok: True = portrait dimensions
+        art_style: dict from art_style_manager (None = use defaults)
+        output_folder: Override output directory (for style subfolders)
     """
     if for_tiktok:
         width, height = config.TIKTOK_WIDTH, config.TIKTOK_HEIGHT
@@ -146,108 +102,167 @@ def build_video(script, scene_videos, audio_path, output_name, for_tiktok=False)
         width, height = config.YOUTUBE_WIDTH, config.YOUTUBE_HEIGHT
         platform = "YouTube/Facebook"
 
-    print(f"[VIDEO] Building {platform} video ({width}x{height})...")
-    os.makedirs(config.VIDEOS_DIR, exist_ok=True)
+    # Use style subfolder if provided, otherwise default
+    out_dir = output_folder if output_folder else config.VIDEOS_DIR
+    os.makedirs(out_dir, exist_ok=True)
 
-    audio = AudioFileClip(audio_path)
-    total_duration = audio.duration
+    print(f"[VIDEO] Building {platform} video ({width}x{height})...")
+    if art_style:
+        print(f"[VIDEO] Art style: {art_style['name']}")
+
+    # Mix background music with voiceover for viral feel
+    try:
+        from music_engine import get_background_music, mix_voice_and_music
+        music_path = get_background_music(art_style)
+        if music_path:
+            mixed_path = audio_path.replace(".mp3", "_mixed.mp3")
+            mixed_result = mix_voice_and_music(audio_path, music_path, mixed_path)
+            audio_path = mixed_result  # use mixed if successful, original if not
+    except Exception as e:
+        print(f"[VIDEO] Music mix skipped: {e}")
+
+    audio                = AudioFileClip(audio_path)
+    total_duration       = audio.duration
     total_script_duration = sum(s['duration_seconds'] for s in script['scenes'])
 
     all_clips = []
+    fade_dur  = 0.30
 
     for scene in script['scenes']:
-        scene_num = scene['scene_number']
+        scene_num      = scene['scene_number']
         scene_duration = (scene['duration_seconds'] / total_script_duration) * total_duration
 
-        print(f"[VIDEO] Processing scene {scene_num}: {scene['scene_name']} ({scene_duration:.1f}s)")
+        print(f"[VIDEO]   Scene {scene_num}: {scene['scene_name']} ({scene_duration:.1f}s)")
 
         video_path = scene_videos.get(scene_num)
-
         if video_path and os.path.exists(video_path):
             clip = prepare_clip_for_scene(video_path, scene_duration, width, height)
         else:
-            clip = ColorClip(size=(width, height), color=(20, 20, 20), duration=scene_duration)
+            clip = ColorClip(size=(width, height), color=(20, 20, 20),
+                             duration=scene_duration)
 
-        on_screen = scene.get('on_screen_text', '')
-        if on_screen:
+        # Apply full art style treatment (Ken Burns + color grade + grain)
+        if art_style:
             try:
-                text_img = create_text_overlay(on_screen, width, height)
-                text_array = np.array(text_img)
-                text_clip = ImageClip(text_array, ismask=False).set_duration(scene_duration)
-                composite = CompositeVideoClip([clip, text_clip])
+                clip = apply_all_style_effects(clip, art_style,
+                                               enable_ken_burns=True,
+                                               enable_grain=True)
             except Exception as e:
-                print(f"[VIDEO] Text overlay failed for scene {scene_num}: {e}")
-                composite = clip
+                print(f"[VIDEO]   Style effects skipped: {e}")
         else:
-            composite = clip
+            # Fallback generic grade
+            try:
+                from shorts_builder import _apply_color_grade
+                clip = _apply_color_grade(clip)
+            except Exception:
+                pass
 
-        all_clips.append(composite)
+        # Fade transitions
+        clip = clip.fx(fadein, min(fade_dur, scene_duration * 0.1))
+        clip = clip.fx(fadeout, min(fade_dur, scene_duration * 0.1))
+        all_clips.append(clip)
 
-    print("[VIDEO] Combining all scenes...")
+    print("[VIDEO] Concatenating scenes...")
     final_video = concatenate_videoclips(all_clips, method="compose")
+
+    # Letterbox (style-specific)
+    if art_style and art_style.get("letterbox") and not for_tiktok:
+        try:
+            print("[VIDEO] Adding letterbox...")
+            final_video = add_letterbox(final_video)
+        except Exception as e:
+            print(f"[VIDEO] Letterbox skipped: {e}")
+
+    # Vignette
+    vignette_strength = art_style.get("vignette_strength", 110) if art_style else 110
+    try:
+        vignette_arr  = build_vignette(width, height, strength=vignette_strength)
+        vignette_clip = ImageClip(vignette_arr, ismask=False).set_duration(final_video.duration)
+        final_video   = CompositeVideoClip([final_video, vignette_clip])
+    except Exception as e:
+        print(f"[VIDEO] Vignette skipped: {e}")
 
     print("[VIDEO] Adding voiceover...")
     final_video = final_video.set_audio(audio)
 
-    suffix = "_tiktok" if for_tiktok else "_youtube"
-    output_path = os.path.join(config.VIDEOS_DIR, f"{output_name}{suffix}.mp4")
+    # Word-by-word captions with style colors
+    narration = script.get("full_narration", "")
+    if narration:
+        try:
+            caption_color = art_style.get("caption_color", (255, 230, 0)) if art_style else (255, 230, 0)
+            final_video = attach_captions_to_clip(
+                base_clip=final_video,
+                narration_text=narration,
+                landscape=not for_tiktok,
+                highlight_color=caption_color
+            )
+        except Exception as e:
+            print(f"[VIDEO] Captions skipped: {e}")
 
-    print(f"[VIDEO] Exporting to {output_path} ...")
+    suffix      = "_tiktok" if for_tiktok else "_youtube"
+    output_path = os.path.join(out_dir, f"{output_name}{suffix}.mp4")
+
+    print(f"[VIDEO] Exporting: {output_path}")
     final_video.write_videofile(
         output_path,
         codec="libx264",
         audio_codec="aac",
         fps=24,
-        preset="ultrafast",   # Faster export, uses less RAM
+        bitrate="6000k",
+        audio_bitrate="192k",
+        preset="medium",
         verbose=False,
-        logger=None
+        logger=None,
     )
 
     final_video.close()
     audio.close()
-
-    print(f"[VIDEO] Done! Saved: {output_path}")
+    print(f"[VIDEO] Done! {output_path}")
     return output_path
 
 
-def create_thumbnail(title, output_name):
-    """
-    Create a YouTube thumbnail (1280x720).
-    """
-    width, height = 1280, 720
-    img = Image.new("RGB", (width, height), color=(15, 15, 35))
+def create_thumbnail(title, output_name, genre_id="default",
+                     search_query="viral trending", art_style=None,
+                     output_folder=None):
+    """Delegates to thumbnail_generator.py."""
+    out_dir = output_folder if output_folder else config.THUMBNAILS_DIR
+    os.makedirs(out_dir, exist_ok=True)
+
+    try:
+        from thumbnail_generator import create_viral_thumbnail
+        return create_viral_thumbnail(
+            title=title,
+            genre_id=genre_id,
+            search_query=search_query,
+            output_name=os.path.join(out_dir, output_name)
+                        if out_dir != config.THUMBNAILS_DIR else output_name,
+        )
+    except Exception as e:
+        print(f"[VIDEO] Viral thumbnail failed ({e}), using fallback...")
+        return _simple_thumbnail(title, output_name, out_dir, art_style)
+
+
+def _simple_thumbnail(title, output_name, out_dir, art_style=None):
+    import textwrap
+    w, h = 1280, 720
+    img  = Image.new("RGB", (w, h), (15, 15, 35))
     draw = ImageDraw.Draw(img)
-    draw.rectangle([40, 40, width - 40, height - 40], fill=(25, 25, 55))
 
-    font_large = None
-    font_paths = [
-        "C:/Windows/Fonts/arialbd.ttf",
-        "/System/Library/Fonts/Helvetica.ttc",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    ]
-    for fp in font_paths:
-        if os.path.exists(fp):
-            try:
-                font_large = ImageFont.truetype(fp, 75)
-                break
-            except Exception:
-                continue
-    if font_large is None:
-        font_large = ImageFont.load_default()
+    accent = art_style.get("caption_color", (255, 50, 50)) if art_style else (255, 50, 50)
+    draw.rectangle([0, 0, w, 10], fill=accent)
 
-    lines = textwrap.wrap(title, width=20)
-    y_pos = height // 2 - len(lines) * 50
-
+    font  = load_font(72)
+    lines = textwrap.wrap(title, width=22)
+    y     = h // 2 - len(lines) * 45
     for line in lines:
-        bbox = draw.textbbox((0, 0), line, font=font_large)
-        text_w = bbox[2] - bbox[0]
-        x_pos = (width - text_w) // 2
-        draw.text((x_pos + 4, y_pos + 4), line, font=font_large, fill=(0, 0, 0))
-        draw.text((x_pos, y_pos), line, font=font_large, fill=(255, 220, 50))
-        y_pos += 100
+        bbox = draw.textbbox((0, 0), line, font=font)
+        lx   = (w - (bbox[2] - bbox[0])) // 2
+        draw.text((lx + 3, y + 3), line, font=font, fill=(0, 0, 0))
+        draw.text((lx, y), line, font=font, fill=(255, 220, 50))
+        y += 95
 
-    os.makedirs(config.THUMBNAILS_DIR, exist_ok=True)
-    thumb_path = os.path.join(config.THUMBNAILS_DIR, f"{output_name}_thumbnail.png")
-    img.save(thumb_path)
-    print(f"[VIDEO] Thumbnail saved: {thumb_path}")
-    return thumb_path
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, f"{output_name}_thumbnail.png")
+    img.save(path)
+    print(f"[VIDEO] Thumbnail: {path}")
+    return path
