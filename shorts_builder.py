@@ -266,5 +266,13 @@ def build_shorts_video(script, scene_videos, audio_path, output_name,
 
     final_video.close()
     audio.close()
+
+    # Strip synthetic metadata for Anti-AI detection
+    try:
+        from metadata_sanitizer import sanitize_video_metadata
+        sanitize_video_metadata(output_path)
+    except Exception as se:
+        print(f"[SHORTS] Metadata sanitization skipped: {se}")
+
     print(f"[SHORTS] Done! {output_path}")
     return output_path

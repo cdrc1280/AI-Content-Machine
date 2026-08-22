@@ -1,14 +1,38 @@
-client_secret.json
+# Environment & Secrets
 .env
-output/videos/
-output/images/
+.env.local
+.env.*.local
+*.env
+client_secret.json
+credentials.json
+youtube_token.json
+*token*.json
+*secret*.json
+
+# Data & Database Vaults
+data/*.db
+data/*.db-journal
+data/.vault_master.key
+data/app_secure.db
+
+# Output & Rendered Media
+output/
 *.mp4
 *.mov
 *.avi
+*.mkv
+*.mp3
+*.wav
+*.jpg
+*.jpeg
+*.png
 
-youtube_token.json
-*.json
-*token*.json
-*secret*.json
-.env
-credentials.json
+# Python & System Cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.log
+content_machine.log
+.DS_Store
+Thumbs.db

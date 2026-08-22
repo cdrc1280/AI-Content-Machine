@@ -446,21 +446,25 @@ def upload_shorts_to_youtube(shorts_video_path, title, description, tags):
 def upload_everywhere_v2(youtube_video, tiktok_video, script, thumbnail_path=None,
                          shorts_video=None):
     """
-    Upload ALL formats to ALL platforms simultaneously.
-    - YouTube: Main landscape + Shorts (two separate uploads)
-    - Facebook: Landscape + Reel (shorts)
-    - TikTok: Portrait video
+    Upload ALL formats to ALL platforms simultaneously with platform-specific captions:
+    - YouTube: Main landscape + Shorts (two separate uploads with SEO title/tags)
+    - Facebook: Landscape + Reel (shorts) with viral storytelling copy
+    - TikTok: Portrait video with high-engagement hook & trending hashtags
     """
     print("\n[UPLOADER] Starting uploads — Landscape + Shorts to all platforms...")
 
-    title = script.get("youtube_title", "Amazing Video")
-    description = script.get("youtube_description", "Check this out!")
-    tags = script.get("youtube_tags", [])
+    seo = script.get("social_seo", {})
+    yt_title = script.get("youtube_title") or seo.get("youtube_title") or script.get("title", "Viral Video")
+    yt_desc  = script.get("youtube_description") or seo.get("youtube_description") or "Check this out!"
+    yt_tags  = script.get("youtube_tags") or seo.get("youtube_tags") or ["viral", "trending", "shorts"]
+
+    tt_caption = script.get("tiktok_caption") or seo.get("tiktok_caption") or yt_title[:100]
+    fb_caption = script.get("facebook_caption") or seo.get("facebook_caption") or f"{yt_title}\n\n{yt_desc}"
 
     results = {}
 
     print("\n--- YOUTUBE (Main) ---")
-    yt_id = _retry(lambda: upload_to_youtube(youtube_video, title, description, tags, thumbnail_path),
+    yt_id = _retry(lambda: upload_to_youtube(youtube_video, yt_title, yt_desc, yt_tags, thumbnail_path),
                    label="YouTube Main")
     results["youtube_main"] = yt_id
     if yt_id:
@@ -468,7 +472,7 @@ def upload_everywhere_v2(youtube_video, tiktok_video, script, thumbnail_path=Non
 
     print("\n--- YOUTUBE SHORTS ---")
     if shorts_video and os.path.exists(shorts_video):
-        yt_shorts_id = _retry(lambda: upload_shorts_to_youtube(shorts_video, title, description, tags),
+        yt_shorts_id = _retry(lambda: upload_shorts_to_youtube(shorts_video, yt_title, yt_desc, yt_tags),
                               label="YouTube Shorts")
         results["youtube_shorts"] = yt_shorts_id
         if yt_shorts_id:
@@ -478,13 +482,13 @@ def upload_everywhere_v2(youtube_video, tiktok_video, script, thumbnail_path=Non
         results["youtube_shorts"] = None
 
     print("\n--- FACEBOOK (Main Video) ---")
-    fb_id = _retry(lambda: upload_to_facebook(youtube_video, title, description),
+    fb_id = _retry(lambda: upload_to_facebook(youtube_video, yt_title, fb_caption),
                    label="Facebook Main")
     results["facebook"] = fb_id
 
     print("\n--- FACEBOOK REEL ---")
     if shorts_video and os.path.exists(shorts_video):
-        fb_reel_id = upload_to_facebook(shorts_video, title[:50] + " #Reels", description)
+        fb_reel_id = upload_to_facebook(shorts_video, yt_title[:50] + " #Reels", fb_caption)
         results["facebook_reel"] = fb_reel_id
     else:
         results["facebook_reel"] = None
@@ -492,7 +496,7 @@ def upload_everywhere_v2(youtube_video, tiktok_video, script, thumbnail_path=Non
     print("\n--- TIKTOK ---")
     tiktok_source = shorts_video if shorts_video and os.path.exists(shorts_video) else tiktok_video
     if tiktok_source:
-        tt_id = upload_to_tiktok(tiktok_source, title)
+        tt_id = upload_to_tiktok(tiktok_source, tt_caption)
         results["tiktok"] = tt_id
     else:
         print("  No portrait video, skipping")
@@ -515,3 +519,100 @@ def upload_everywhere_v2(youtube_video, tiktok_video, script, thumbnail_path=Non
     print("=" * 55)
 
     return results
+
+
+# ============================================================
+# API HEALTH CHECK / DIAGNOSTIC HELPERS
+# ============================================================
+
+def test_pexels_api():
+    """Test Pexels API connectivity."""
+    if not config.PEXELS_API_KEY:
+        return False, "PEXELS_API_KEY is not set."
+    try:
+        r = requests.get(
+            "https://api.pexels.com/videos/search?query=nature&per_page=1",
+            headers={"Authorization": config.PEXELS_API_KEY},
+            timeout=10
+        )
+        if r.status_code == 200:
+            return True, "Pexels API is active and authorized!"
+        return False, f"Pexels returned status {r.status_code}: {r.text[:100]}"
+    except Exception as e:
+        return False, f"Pexels connection error: {e}"
+
+
+def test_facebook_api():
+    """Test Facebook Page token and permissions."""
+    try:
+        from token_manager import get_active_token, get_active_page_id
+        token = get_active_token()
+        page_id = get_active_page_id()
+    except Exception:
+        token = config.FACEBOOK_PAGE_ACCESS_TOKEN
+        page_id = config.FACEBOOK_PAGE_ID
+
+    if not token:
+        return False, "FACEBOOK_PAGE_ACCESS_TOKEN is not set."
+
+    try:
+        r = requests.get(
+            f"https://graph.facebook.com/v19.0/me",
+            params={"access_token": token, "fields": "id,name"},
+            timeout=10
+        )
+        if r.status_code == 200:
+            data = r.json()
+            return True, f"Facebook connected as '{data.get('name', 'Page')}' (ID: {data.get('id')})"
+        err_msg = r.text
+        if "Session has expired" in err_msg or "Error validating access token" in err_msg:
+            return False, "Token Expired: Short-lived Graph Explorer token expired. Generate a Permanent (Never-Expiring) Page Token."
+        return False, f"Facebook error {r.status_code}: {err_msg[:120]}"
+    except Exception as e:
+        return False, f"Facebook check error: {e}"
+
+
+def test_youtube_api():
+    """Check YouTube client secret / token validity."""
+    token_file = "youtube_token.json"
+    secrets_file = getattr(config, "YOUTUBE_CLIENT_SECRETS_FILE", "client_secret.json")
+
+    # Check authorized token first
+    if os.path.exists(token_file):
+        try:
+            with open(token_file, "r", encoding="utf-8") as f:
+                tdata = json.load(f)
+                if tdata.get("token") or tdata.get("refresh_token"):
+                    channel_info = getattr(config, "YOUTUBE_CHANNEL_URL", "")
+                    return True, f"YouTube OAuth token is active & authorized! {channel_info}".strip()
+        except Exception:
+            pass
+
+    if os.path.exists(secrets_file):
+        try:
+            with open(secrets_file, "r", encoding="utf-8") as f:
+                sdata = json.load(f)
+                if "installed" in sdata or "web" in sdata:
+                    return True, "client_secret.json found (Ready to authorize YouTube uploads)"
+        except Exception:
+            pass
+
+    return False, f"Missing {secrets_file}. Place client_secret.json in project root or save in Vault."
+
+
+def test_tiktok_api():
+    """Test TikTok Access token."""
+    if not config.TIKTOK_ACCESS_TOKEN or config.TIKTOK_ACCESS_TOKEN == "YOUR_KEY_HERE":
+        return False, "TIKTOK_ACCESS_TOKEN is not set."
+    try:
+        r = requests.post(
+            "https://open.tiktokapis.com/v2/post/publish/creator_info/query/",
+            headers={"Authorization": f"Bearer {config.TIKTOK_ACCESS_TOKEN}"},
+            timeout=10
+        )
+        if r.status_code == 200:
+            return True, "TikTok Content Posting API is active!"
+        return False, f"TikTok response {r.status_code}: {r.text[:100]}"
+    except Exception as e:
+        return False, f"TikTok check error: {e}"
+

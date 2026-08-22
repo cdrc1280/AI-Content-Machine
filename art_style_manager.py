@@ -235,6 +235,150 @@ ART_STYLES = [
         ],
         "visual_keywords": ["success", "business", "luxury", "motivation", "achievement"],
     },
+    {
+        "id": "asmr_satisfying",
+        "name": "Satisfying & ASMR Macro",
+        "description": "Ultra-crisp macro textures, hypnotic kinetics, satisfying physics & clean studio lighting",
+        "folder": "09_asmr_satisfying",
+        "playlist_title": "Hypnotic ASMR & Oddly Satisfying",
+        "playlist_description": "Relaxing and hypnotic satisfying visual moments filmed in stunning macro detail",
+        "color_grade": {
+            "contrast": 1.20,
+            "saturation": 1.20,
+            "sharpness": 1.45,
+            "brightness": 1.05,
+            "tint": "none",
+            "tint_strength": 0
+        },
+        "letterbox": False,
+        "vignette_strength": 50,
+        "caption_color": (240, 250, 255),
+        "caption_bg": (15, 20, 30, 150),
+        "preferred_genres": [
+            "satisfying_compilation", "life_hacks", "science_tricks", "food_culture"
+        ],
+        "visual_keywords": ["macro", "satisfying", "asmr", "textures", "slow motion", "clean studio"],
+    },
+    {
+        "id": "vintage_retro",
+        "name": "80s Retro VHS / Synthwave",
+        "description": "Nostalgic analog VHS tape feel, warm sunset glow, vibrant neon accents",
+        "folder": "10_vintage_retro",
+        "playlist_title": "80s Retro & Nostalgia Waves",
+        "playlist_description": "Nostalgic mysteries, throwback history, and synthwave aesthetics",
+        "color_grade": {
+            "contrast": 1.28,
+            "saturation": 1.35,
+            "sharpness": 0.95,
+            "brightness": 0.98,
+            "tint": "warm",
+            "tint_strength": 0.20
+        },
+        "letterbox": True,
+        "vignette_strength": 110,
+        "caption_color": (255, 120, 220),
+        "caption_bg": (25, 5, 35, 180),
+        "preferred_genres": [
+            "dark_history", "funny_history", "tech_future", "space_mystery"
+        ],
+        "visual_keywords": ["retro", "vintage 80s", "synthwave", "analog film", "neon sunset"],
+    },
+    {
+        "id": "minimalist_modern",
+        "name": "Minimalist Clean Studio",
+        "description": "High-key studio lighting, sleek typography, crisp Apple-like clean design",
+        "folder": "11_minimalist_modern",
+        "playlist_title": "Clean Perspectives & Modern Mindset",
+        "playlist_description": "Sleek, minimalist facts and high-signal concepts",
+        "color_grade": {
+            "contrast": 1.15,
+            "saturation": 0.95,
+            "sharpness": 1.35,
+            "brightness": 1.10,
+            "tint": "none",
+            "tint_strength": 0
+        },
+        "letterbox": False,
+        "vignette_strength": 40,
+        "caption_color": (255, 255, 255),
+        "caption_bg": (0, 0, 0, 140),
+        "preferred_genres": [
+            "psychology_trick", "life_hacks", "tech_future", "money_secrets"
+        ],
+        "visual_keywords": ["minimalist", "studio lighting", "sleek", "modern", "white background"],
+    },
+    {
+        "id": "deep_space_cosmos",
+        "name": "Cosmic Sci-Fi & Universe",
+        "description": "Nebula colors, starry deep space awe, universe discoveries & cosmic mysteries",
+        "folder": "12_deep_space_cosmos",
+        "playlist_title": "Cosmic Wonders & Deep Space Mysteries",
+        "playlist_description": "Journey across black holes, alien planets, and cosmic phenomena",
+        "color_grade": {
+            "contrast": 1.55,
+            "saturation": 1.45,
+            "sharpness": 1.30,
+            "brightness": 0.85,
+            "tint": "cold",
+            "tint_strength": 0.15
+        },
+        "letterbox": True,
+        "vignette_strength": 140,
+        "caption_color": (160, 230, 255),
+        "caption_bg": (5, 5, 20, 190),
+        "preferred_genres": [
+            "space_mystery", "scary_facts", "tech_future", "science_tricks"
+        ],
+        "visual_keywords": ["space", "nebula", "galaxy", "stars", "universe", "telescope"],
+    },
+    {
+        "id": "dark_academia_history",
+        "name": "Dark Academia & Classical History",
+        "description": "Antique parchment, moody library, dramatic candlelight & classical statues",
+        "folder": "13_dark_academia_history",
+        "playlist_title": "Hidden History & Ancient Secrets",
+        "playlist_description": "Ancient philosophy, classical lore, and forgotten historical scrolls",
+        "color_grade": {
+            "contrast": 1.38,
+            "saturation": 0.80,
+            "sharpness": 1.20,
+            "brightness": 0.90,
+            "tint": "warm",
+            "tint_strength": 0.18
+        },
+        "letterbox": True,
+        "vignette_strength": 130,
+        "caption_color": (250, 230, 180),
+        "caption_bg": (20, 15, 10, 180),
+        "preferred_genres": [
+            "greek_gods", "dark_history", "bible_stories", "philippines_pride"
+        ],
+        "visual_keywords": ["antique", "library", "classical sculpture", "manuscript", "dramatic lighting"],
+    },
+    {
+        "id": "anime_vibrant",
+        "name": "Vibrant Anime & Dynamic Action",
+        "description": "Pop colors, high saturation, dynamic motion, energetic comic energy",
+        "folder": "14_anime_vibrant",
+        "playlist_title": "Dynamic Anime Energy & High Stakes",
+        "playlist_description": "High-octane stories and comparisons presented with maximum visual energy",
+        "color_grade": {
+            "contrast": 1.45,
+            "saturation": 1.65,
+            "sharpness": 1.40,
+            "brightness": 1.05,
+            "tint": "none",
+            "tint_strength": 0
+        },
+        "letterbox": False,
+        "vignette_strength": 60,
+        "caption_color": (255, 240, 0),
+        "caption_bg": (20, 0, 40, 175),
+        "preferred_genres": [
+            "cartoon_battle", "viral_trend_react", "ai_mind_blow", "satisfying_compilation"
+        ],
+        "visual_keywords": ["vibrant", "dynamic action", "fast motion", "colorful", "anime aesthetic"],
+    },
 ]
 
 
