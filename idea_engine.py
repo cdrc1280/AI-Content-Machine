@@ -1,69 +1,24 @@
 """
-idea_engine.py  (v3 — cost-optimised + art style genre bias)
-=============================================================
-Cost savings:
-  - Uses claude-haiku-4-5-20251001 for idea generation (10x cheaper than Opus)
-  - Caches Google Trends results for 6 hours (avoids repeated API calls)
-  - Only the final script generation uses Opus (in script_generator_v2.py)
-
-Art style integration:
-  - generate_unlimited_ideas() accepts genre_overrides list
-  - When overrides provided, picks genres from that list 70% of the time
+idea_engine.py
+==============
+Viral Idea Engine powered by Google Flow / Gemini API.
+Features:
+  - Generates viral video concepts matching user preferences or Google Trends
+  - Niche expansion: generates specific episode concepts from broad prompts
+  - Trends caching (6 hours)
+  - Content genre diversity and series tracking
 """
 
 import json
-import re
 import random
 import os
 import datetime
-import unicodedata
-import anthropic
-import requests
 import config
+from google_flow_engine import call_gemini, repair_and_parse_json, ANTI_AI_SLOP_RULES
 
-# ── Cheap Haiku model for idea gen (10x less cost than Opus) ─────────────────
-IDEA_MODEL = "claude-haiku-4-5-20251001"
-
-# ── Trend cache (avoid hitting Google every run) ──────────────────────────────
-TREND_CACHE_FILE = "output/trend_cache.json"
+TREND_CACHE_FILE = os.path.join(config.OUTPUT_DIR, "trend_cache.json")
 TREND_CACHE_HOURS = 6
-
-
-def _sanitize(text):
-    if not text:
-        return ""
-    for old, new in [("\u2019","'"),("\u2018","'"),("\u201c",'"'),("\u201d",'"')]:
-        text = text.replace(old, new)
-    text = text.encode("ascii", "ignore").decode("ascii")
-    text = "".join(ch for ch in text if unicodedata.category(ch)[0] != "C")
-    return text.strip()
-
-
-def _safe_parse(raw, context="idea"):
-    for fence in ["```json", "```"]:
-        if fence in raw:
-            parts = raw.split(fence, 1)
-            raw   = parts[1].split("```", 1)[0] if len(parts) > 1 else raw
-            break
-    raw = raw.strip()
-    raw = re.sub(r",\s*([}\]])", r"\1", raw)
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        pass
-    ob  = raw.count("{") - raw.count("}")
-    oq  = raw.count("[") - raw.count("]")
-    last = raw.rstrip().split("\n")[-1]
-    if len(re.findall(r'(?<!\\)"', last)) % 2 == 1:
-        raw += '"'
-    raw += "]" * max(oq, 0)
-    raw += "}" * max(ob, 0)
-    raw  = re.sub(r",\s*([}\]])", r"\1", raw)
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError as e:
-        print(f"[IDEA] JSON parse failed ({context}): {e}")
-        raise
+SERIES_FILE = os.path.join(config.OUTPUT_DIR, "series_tracker.json")
 
 
 # ── 22 CONTENT GENRES ─────────────────────────────────────────────────────────
@@ -92,8 +47,6 @@ CONTENT_GENRES = [
     {"id":"bible_stories","name":"Epic Bible Story Retold","description":"Dramatic retelling of powerful Bible stories","visual_style":"ancient biblical landscape, dramatic desert sunrise, ancient city","tone":"epic, spiritual, inspiring, dramatic","series_capable":True,"search_terms":["ancient desert biblical","dramatic sunrise ancient ruins","ancient warrior sword"]},
 ]
 
-SERIES_FILE = "output/series_tracker.json"
-
 
 def load_series_tracker():
     if os.path.exists(SERIES_FILE):
@@ -106,7 +59,7 @@ def load_series_tracker():
 
 
 def save_series_tracker(tracker):
-    os.makedirs("output", exist_ok=True)
+    os.makedirs(config.OUTPUT_DIR, exist_ok=True)
     with open(SERIES_FILE, "w") as f:
         json.dump(tracker, f, indent=2)
 
@@ -119,16 +72,9 @@ def record_genre_used(genre_id):
     save_series_tracker(tracker)
 
 
-# ── CACHED TREND FETCHER ──────────────────────────────────────────────────────
-
 def get_trends_cached():
-    """
-    Get trending topics with 6-hour caching.
-    Avoids hitting Google Trends every single video run.
-    """
-    os.makedirs("output", exist_ok=True)
-
-    # Load cache
+    """Fetch trends with 6-hour cache."""
+    os.makedirs(config.OUTPUT_DIR, exist_ok=True)
     if os.path.exists(TREND_CACHE_FILE):
         try:
             with open(TREND_CACHE_FILE) as f:
@@ -136,32 +82,19 @@ def get_trends_cached():
             cached_at = datetime.datetime.fromisoformat(cache["cached_at"])
             age_hours = (datetime.datetime.now() - cached_at).seconds / 3600
             if age_hours < TREND_CACHE_HOURS:
-                print(f"[IDEA] Using cached trends (age: {age_hours:.1f}h)")
                 return cache["trends"]
         except Exception:
             pass
 
-    # Fetch fresh trends
     trends = []
-
     try:
         from pytrends.request import TrendReq
         pytrends = TrendReq(hl='en-US', tz=480)
         ph = pytrends.trending_searches(pn="philippines")[0].tolist()[:10]
         trends.extend([(t, "PH Google") for t in ph])
-        print(f"[IDEA] Google PH: {ph[:3]}...")
-    except Exception as e:
-        print(f"[IDEA] Google Trends PH failed: {e}")
-
-    try:
-        from pytrends.request import TrendReq
-        pytrends = TrendReq(hl='en-US', tz=0)
-        us = pytrends.trending_searches(pn="united_states")[0].tolist()[:8]
-        trends.extend([(t, "US Google") for t in us])
     except Exception:
         pass
 
-    # Always include evergreen topics
     evergreen = [
         ("Filipinos react to worlds weirdest jobs", "Evergreen PH"),
         ("Ancient gods who would destroy each other", "Evergreen Myth"),
@@ -169,182 +102,100 @@ def get_trends_cached():
         ("Deep sea creatures that look fake", "Evergreen Nature"),
         ("Shocking facts about money", "Evergreen Finance"),
         ("Aswang legends that were actually real", "Evergreen PH"),
-        ("AI tools changing the world in 2025", "Evergreen Tech"),
+        ("AI tools changing the world in 2026", "Evergreen Tech"),
         ("Hidden waterfalls in the Philippines", "Evergreen Travel"),
-        ("Funniest misunderstandings in history", "Evergreen Comedy"),
-        ("Space discoveries that prove we are not alone", "Evergreen Space"),
-        ("Foods that are illegal in some countries", "Evergreen Food"),
-        ("Richest teenagers in the world right now", "Evergreen Finance"),
-        ("Dark secrets of famous companies", "Evergreen Business"),
-        ("Animals with superpowers you didnt know about", "Evergreen Nature"),
     ]
     trends.extend(evergreen)
 
-    # Save to cache
     try:
         with open(TREND_CACHE_FILE, "w") as f:
-            json.dump({"cached_at": datetime.datetime.now().isoformat(),
-                       "trends": trends}, f)
+            json.dump({"cached_at": datetime.datetime.now().isoformat(), "trends": trends}, f)
     except Exception:
         pass
 
     return trends
 
 
-# ── GENRE PICKER ──────────────────────────────────────────────────────────────
-
 def pick_genre(recent_genres, genre_overrides=None):
-    """
-    Pick one genre.
-    If genre_overrides provided (from art style), use them 70% of the time.
-    """
     if genre_overrides and random.random() < 0.70:
-        # Pick from style-preferred genres
-        available = [g for g in CONTENT_GENRES
-                     if g["id"] in genre_overrides
-                     and g["id"] not in recent_genres]
+        available = [g for g in CONTENT_GENRES if g["id"] in genre_overrides and g["id"] not in recent_genres]
         if not available:
             available = [g for g in CONTENT_GENRES if g["id"] in genre_overrides]
         if available:
             return random.choice(available)
 
-    # Fallback: any genre not recently used
     available = [g for g in CONTENT_GENRES if g["id"] not in recent_genres]
-    if not available:
-        available = CONTENT_GENRES
-    return random.choice(available)
+    return random.choice(available if available else CONTENT_GENRES)
 
 
-# ── MAIN IDEA GENERATOR ───────────────────────────────────────────────────────
-
-def generate_unlimited_ideas(num_videos=1, genre_overrides=None):
+def generate_unlimited_ideas(num_videos=1, genre_overrides=None, user_niche_prompt=None):
     """
-    Generate video ideas using Haiku (cheap).
-    genre_overrides: list of genre IDs to prefer (from art_style_manager)
+    Generate video ideas using Google Flow / Gemini.
+    If user_niche_prompt is provided, generates concepts specifically for that niche.
     """
     print(f"\n[IDEA ENGINE] Generating {num_videos} idea(s)...")
 
-    trends        = get_trends_cached()
-    trend_strings = [f"{t[0]} (from {t[1]})" for t in trends[:15]]
+    if user_niche_prompt:
+        # Prompt-driven generation
+        from google_flow_engine import expand_niche_into_ideas
+        return expand_niche_into_ideas(user_niche_prompt, num_ideas=num_videos)
 
-    tracker      = load_series_tracker()
+    trends = get_trends_cached()
+    trend_strings = [f"{t[0]} ({t[1]})" for t in trends[:10]]
+    tracker = load_series_tracker()
     recent_genres = tracker.get("last_genres", [])
-    active_series = tracker.get("active_series", [])
 
-    # Use Haiku for fast, cheap idea generation
-    client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
-    ideas  = []
-
+    ideas = []
     for _ in range(num_videos):
-        # 25% chance to continue active series
-        series_info = None
-        if active_series and random.random() < 0.25:
-            series      = random.choice(active_series)
-            genre       = next((g for g in CONTENT_GENRES
-                                if g["id"] == series["genre_id"]), None)
-            series_info = series
-        else:
-            genre = pick_genre(recent_genres, genre_overrides)
-
-        if not genre:
-            genre = random.choice(CONTENT_GENRES)
-
-        series_context = ""
-        if series_info:
-            ep = series_info.get("current_episode", 1)
-            if ep == 1:
-                series_context = f"This is EPISODE 1 of a {series_info['total_episodes']}-episode series. Create memorable characters."
-            else:
-                series_context = f"This is EPISODE {ep} of '{series_info.get('title','the series')}'. Characters: {', '.join(series_info.get('character_names',[]))}."
-
-        prompt = f"""Create ONE viral YouTube video idea.
-
-GENRE: {genre['name']} — {genre['description']}
+        genre = pick_genre(recent_genres, genre_overrides)
+        prompt = f"""Generate ONE viral YouTube video idea in JSON format.
+GENRE: {genre['name']} ({genre['description']})
 VISUAL STYLE: {genre['visual_style']}
 TONE: {genre['tone']}
-{series_context}
 
-TRENDING TOPICS (use for inspiration):
-{chr(10).join(trend_strings[:8])}
+TRENDS FOR INSPIRATION:
+{chr(10).join(trend_strings[:5])}
 
-TARGET: Philippines audience, globally enjoyable. 60-second faceless video with stock footage.
-
-STRICT RULES:
-1. Raw JSON only. No markdown, no fences.
-2. No emoji anywhere.
-3. Use straight double-quotes only.
-4. No apostrophes — write dont, cant, wont, its.
-5. All values on ONE line.
-
-Output this JSON:
-{{"genre_id":"{genre['id']}","genre_name":"{genre['name']}","concept_title":"one line concept","youtube_title":"viral title max 60 chars with numbers","hook":"attention grabbing opener no apostrophes","description":"2-3 sentences no apostrophes","script_style":"narrator style description","visual_style":"{genre['visual_style']}","search_queries":["query1","query2","query3"],"tags":["tag1","tag2","tag3","tag4","tag5"],"youtube_description":"seo description","series_title":null,"episode_number":null,"character_names":[],"surprise_element":"one twist that makes it shareable"}}"""
+Respond ONLY with raw JSON:
+{{
+  "genre_id": "{genre['id']}",
+  "genre_name": "{genre['name']}",
+  "concept_title": "Concept Title",
+  "youtube_title": "Viral Clickable Title With Numbers (Max 60 chars)",
+  "hook": "Attention grabbing scroll-stopping first line",
+  "description": "2-3 sentences summary",
+  "script_style": "high-energy narrator",
+  "visual_style": "{genre['visual_style']}",
+  "search_queries": ["pexels query 1", "pexels query 2", "pexels query 3"],
+  "tags": ["tag1", "tag2", "tag3", "tag4", "tag5"],
+  "surprise_element": "mind-blowing twist",
+  "youtube_description": "SEO description with hashtags"
+}}"""
 
         try:
-            msg = client.messages.create(
-                model=IDEA_MODEL,
-                max_tokens=600,
-                messages=[{"role": "user", "content": prompt}]
-            )
-            raw  = msg.content[0].text.strip()
-            idea = _safe_parse(raw, context=f"idea for {genre['name']}")
-
-            idea["_genre_data"]  = genre
-            idea["_series_data"] = series_info
-
+            raw = call_gemini(prompt, system_instruction=ANTI_AI_SLOP_RULES)
+            idea = repair_and_parse_json(raw, context=f"Idea for {genre['name']}")
+            idea["_genre_data"] = genre
             record_genre_used(genre["id"])
             recent_genres.append(genre["id"])
-
-            print(f"[IDEA] Idea: {idea['youtube_title']}")
-            print(f"[IDEA]  Genre: {genre['name']} | Hook: {idea.get('hook','')[:55]}...")
+            print(f"[IDEA] Created: {idea.get('youtube_title', 'Untitled')}")
             ideas.append(idea)
-
         except Exception as e:
-            print(f"[IDEA] Failed for genre '{genre['name']}': {e}")
-            # Generate a safe fallback idea
-            ideas.append(_fallback_idea(genre))
+            print(f"[IDEA] Fallback used for {genre['name']}: {e}")
+            ideas.append({
+                "genre_id": genre["id"],
+                "genre_name": genre["name"],
+                "concept_title": f"Shocking facts about {genre['name']}",
+                "youtube_title": f"5 Secrets About {genre['name']} Nobody Told You",
+                "hook": "You wont believe what was discovered about this topic.",
+                "description": f"Amazing facts and stories about {genre['description']}.",
+                "script_style": "energetic narrator",
+                "visual_style": genre["visual_style"],
+                "search_queries": genre.get("search_terms", ["cinematic footage"]),
+                "tags": ["viral", "facts", "shocking"],
+                "surprise_element": "The ending revelation will leave you stunned.",
+                "youtube_description": f"Discover incredible facts about {genre['name']}.",
+                "_genre_data": genre
+            })
 
     return ideas
-
-
-def _fallback_idea(genre):
-    """Safe fallback if Claude fails — uses a template."""
-    return {
-        "genre_id":       genre["id"],
-        "genre_name":     genre["name"],
-        "concept_title":  f"Amazing facts about {genre['name']}",
-        "youtube_title":  f"5 Facts About {genre['name']} That Will Shock You",
-        "hook":           "You wont believe these facts exist.",
-        "description":    f"Discover shocking facts about {genre['description']}.",
-        "script_style":   "energetic and engaging narrator",
-        "visual_style":   genre["visual_style"],
-        "search_queries": genre.get("search_terms", ["cinematic footage"])[:3],
-        "tags":           ["viral", "facts", "shocking", "educational"],
-        "youtube_description": f"Mind-blowing facts about {genre['name']}.",
-        "series_title":   None,
-        "episode_number": None,
-        "character_names": [],
-        "surprise_element": "The last fact will completely change how you see this topic.",
-        "_genre_data":    genre,
-        "_series_data":   None
-    }
-
-
-def advance_series_episode(series_id):
-    tracker = load_series_tracker()
-    for series in tracker["active_series"]:
-        if series["id"] == series_id:
-            series["current_episode"] += 1
-            if series["current_episode"] > series["total_episodes"]:
-                tracker["completed_series"].append(series)
-                tracker["active_series"] = [s for s in tracker["active_series"]
-                                             if s["id"] != series_id]
-                print(f"[IDEA] Series complete: {series.get('title')}")
-    save_series_tracker(tracker)
-
-
-if __name__ == "__main__":
-    print("Testing idea engine (Haiku model — cheap)...")
-    ideas = generate_unlimited_ideas(num_videos=2)
-    for i, idea in enumerate(ideas, 1):
-        print(f"\n{i}. {idea['youtube_title']}")
-        print(f"   Genre: {idea['genre_name']}")

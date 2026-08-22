@@ -1,0 +1,69 @@
+{
+  "enabled": true,
+  "days": {
+    "monday": {
+      "name": "Monday",
+      "icon": "\u26a1",
+      "enabled": true,
+      "times": [
+        "08:00 AM",
+        "06:00 PM"
+      ]
+    },
+    "tuesday": {
+      "name": "Tuesday",
+      "icon": "\ud83d\udcdc",
+      "enabled": true,
+      "times": [
+        "08:00 AM",
+        "06:00 PM"
+      ]
+    },
+    "wednesday": {
+      "name": "Wednesday",
+      "icon": "\ud83c\udf0a",
+      "enabled": true,
+      "times": [
+        "08:00 AM",
+        "06:00 PM"
+      ]
+    },
+    "thursday": {
+      "name": "Thursday",
+      "icon": "\ud83e\udde0",
+      "enabled": true,
+      "times": [
+        "08:00 AM",
+        "06:00 PM"
+      ]
+    },
+    "friday": {
+      "name": "Friday",
+      "icon": "\ud83c\uddf5\ud83c\udded",
+      "enabled": true,
+      "times": [
+        "08:00 AM",
+        "06:00 PM"
+      ]
+    },
+    "saturday": {
+      "name": "Saturday",
+      "icon": "\ud83d\ude80",
+      "enabled": true,
+      "times": [
+        "10:00 AM",
+        "07:00 PM"
+      ]
+    },
+    "sunday": {
+      "name": "Sunday",
+      "icon": "\ud83c\udfdb\ufe0f",
+      "enabled": true,
+      "times": [
+        "10:00 AM",
+        "07:00 PM"
+      ]
+    }
+  },
+  "daemon_running": false
+}

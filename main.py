@@ -1,22 +1,15 @@
 """
-main.py  (v3 — art style rotation + cinematic quality)
-=======================================================
-Every video now:
-  - Gets the current art style (Dark Fantasy, Cinematic Doc, etc.)
-  - Uses style-specific color grade, Ken Burns, letterbox, caption color
-  - Saves to the style's subfolder: output/videos/01_dark_fantasy/
-  - Is added to the style's YouTube playlist
-  - After 60 videos: automatically switches to next style + new playlist
-
-API cost savings:
-  - Idea engine uses claude-haiku (10x cheaper than Opus)
-  - Trends cached for 6 hours
-  - Only Opus used for final script writing (once per video)
-
-Run one video:          python main.py
-Run 3 videos:           python main.py --count=3
-Test (no upload):       python main.py --dry-run
-Check art style status: python main.py --style-status
+main.py (v4 — Google Flow Engine + Custom Prompts + Zero Storage + Anti-AI Sanitization)
+========================================================================================
+Core orchestration pipeline:
+  1. Generates viral script from custom user prompt or trending idea (Google Flow / Gemini)
+  2. Synthesizes voiceovers with Microsoft Edge-TTS (Free)
+  3. Fetches HD visual footage from Pexels with smart style keywords
+  4. Assembles landscape (16:9) and vertical (9:16 Shorts) videos with Ken Burns, grain, captions & music
+  5. Strips synthetic metadata via metadata_sanitizer for Anti-AI detection
+  6. Auto-uploads to YouTube (Main + Shorts), Facebook (Video + Reels), and TikTok
+  7. Cleans temporary video & scratch audio files immediately if zero-storage mode is active
+  8. Saves lightweight analytics report for the dashboard
 """
 
 import os
@@ -33,7 +26,7 @@ if sys.stdout.encoding != 'utf-8':
 
 import config
 
-# ── Lazy imports (only load heavy libs when needed) ───────────────────────────
+
 def _import_modules():
     import idea_engine
     import script_generator as script_gen
@@ -47,12 +40,15 @@ def _import_modules():
                                    get_style_genre_overrides)
     from playlist_manager import (get_or_create_playlist, add_video_to_playlist,
                                   get_style_output_folder, record_upload)
+    from metadata_sanitizer import sanitize_video_metadata
+    from storage_cleaner import cleanup_post_upload
     return (idea_engine, script_gen, tts_engine, media_fetcher, video_builder,
             shorts_builder, upload_everywhere_v2,
             get_current_style, advance_video_count, get_current_output_folder,
             inject_style_into_query, get_style_genre_overrides,
             get_or_create_playlist, add_video_to_playlist,
-            get_style_output_folder, record_upload)
+            get_style_output_folder, record_upload,
+            sanitize_video_metadata, cleanup_post_upload)
 
 
 def create_output_dirs():
@@ -63,16 +59,17 @@ def create_output_dirs():
 
 def check_api_keys():
     errors, warnings = [], []
-    if not config.ANTHROPIC_API_KEY:
-        errors.append("ANTHROPIC_API_KEY missing")
+    if not config.GEMINI_API_KEY and not config.ANTHROPIC_API_KEY:
+        errors.append("GEMINI_API_KEY missing (Google Flow / Gemini)")
     if not config.PEXELS_API_KEY:
         errors.append("PEXELS_API_KEY missing")
     if not config.FACEBOOK_PAGE_ACCESS_TOKEN:
-        warnings.append("FACEBOOK_PAGE_ACCESS_TOKEN not set")
+        warnings.append("FACEBOOK_PAGE_ACCESS_TOKEN not set (Facebook skipped)")
     if not config.TIKTOK_ACCESS_TOKEN:
-        warnings.append("TIKTOK_ACCESS_TOKEN not set")
-    if not os.path.exists(config.YOUTUBE_CLIENT_SECRETS_FILE):
-        warnings.append("client_secret.json not found")
+        warnings.append("TIKTOK_ACCESS_TOKEN not set (TikTok skipped)")
+    if not os.path.exists(config.YOUTUBE_CLIENT_SECRETS_FILE) and not os.path.exists("youtube_token.json"):
+        warnings.append("YouTube credentials not found (YouTube skipped)")
+
     if errors:
         print("\n[ERROR] Missing required keys:")
         for e in errors:
@@ -85,69 +82,117 @@ def check_api_keys():
     return True
 
 
-def run_single_video(idea, video_id, art_style, dry_run=False):
-    """Run the full pipeline for ONE video with art style applied."""
+def run_single_video(idea=None, custom_prompt=None, video_id=None, art_style=None,
+                     duration_seconds=60, dry_run=False, log_callback=None):
+    """
+    Run full video generation pipeline for ONE video.
+    Can be driven either by a structured idea or a direct custom user prompt.
+    """
+    def log(msg):
+        print(msg)
+        if log_callback:
+            log_callback(msg)
 
-    (_, script_gen, tts_engine, media_fetcher, video_builder, shorts_builder,
-     upload_everywhere_v2, _, _, _, inject_style_into_query, _,
+    (idea_engine, script_gen, tts_engine, media_fetcher, video_builder,
+     shorts_builder, upload_everywhere_v2,
+     get_current_style, advance_video_count, get_current_output_folder,
+     inject_style_into_query, _,
      get_or_create_playlist, add_video_to_playlist,
-     get_style_output_folder, record_upload) = _import_modules()
+     get_style_output_folder, record_upload,
+     sanitize_video_metadata, cleanup_post_upload) = _import_modules()
 
-    result = {"idea": idea, "status": "running", "video_id": video_id,
-              "art_style": art_style["id"]}
+    if art_style is None:
+        art_style = get_current_style()
 
-    # Style-specific output folder
+    if video_id is None:
+        video_id = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_1")
+
     style_video_folder = get_style_output_folder(art_style)
     style_thumb_folder = os.path.join(style_video_folder, "thumbnails")
     os.makedirs(style_thumb_folder, exist_ok=True)
 
-    try:
-        print(f"\n{'='*60}")
-        print(f"  VIDEO: {idea['youtube_title']}")
-        print(f"  GENRE: {idea['genre_name']}")
-        print(f"  STYLE: {art_style['name']}")
-        print(f"  FOLDER: {style_video_folder}")
-        print(f"{'='*60}\n")
+    result = {
+        "video_id": video_id,
+        "art_style": art_style["id"],
+        "status": "running",
+        "timestamp": datetime.datetime.now().isoformat()
+    }
 
-        # Step 1: Script
-        print("Step 1/6: Writing script...")
-        script = script_gen.generate_script_from_idea(idea)
+    try:
+        title_hint = custom_prompt or (idea.get("youtube_title") if idea else "Viral Story")
+        log(f"\n{'='*60}")
+        log(f"🎬 STARTING VIDEO GENERATION: {title_hint}")
+        log(f"🎨 Style: {art_style['name']} | ⏱️ Target Duration: {duration_seconds}s | 🧪 Mode: {'Dry Run (Test)' if dry_run else 'Live Production'}")
+        log(f"{'='*60}\n")
+
+        # Step 1: Script Generation with Google Flow / Gemini
+        log("Step 1/6: Generating viral script with Google Flow / Gemini...")
+        if custom_prompt:
+            script = script_gen.generate_script_from_user_prompt(
+                prompt_text=custom_prompt,
+                duration_seconds=duration_seconds,
+                art_style=art_style
+            )
+            idea = {
+                "youtube_title": script.get("youtube_title", script.get("title")),
+                "genre_name": script.get("genre", "Custom Prompt"),
+                "genre_id": "custom",
+                "search_queries": [s.get("visual_description", "cinematic") for s in script.get("scenes", [])]
+            }
+        else:
+            script = script_gen.generate_script_from_idea(
+                idea=idea,
+                duration_seconds=duration_seconds,
+                art_style=art_style
+            )
+
+        scenes_count = len(script.get("scenes", []))
+        log(f"  ⚡ [SCRIPT] Created '{script.get('title', title_hint)}' ({scenes_count} scenes, ~{duration_seconds}s target)")
+
+        result["idea"] = idea
+        result["script_title"] = script.get("title", title_hint)
+
+        # Save script JSON
         script_path = os.path.join(config.OUTPUT_DIR, f"script_{video_id}.json")
         with open(script_path, "w") as f:
             json.dump(script, f, indent=2)
 
-        # Step 2: Voiceovers
-        print("\nStep 2/6: Generating voiceovers...")
+        # Step 2: Voiceover Generation (Edge-TTS)
+        log("Step 2/6: Synthesizing voiceover narration (Edge-TTS)...")
+        main_narration = script_gen.get_narration_text(script, for_shorts=False)
+        shorts_narration = script_gen.get_narration_text(script, for_shorts=True)
+
         main_audio = tts_engine.generate_voiceover(
-            script_gen.get_narration_text(script, for_shorts=False),
+            main_narration,
             output_filename=f"main_{video_id}.mp3"
         )
         shorts_audio = tts_engine.generate_voiceover(
-            script_gen.get_narration_text(script, for_shorts=True),
+            shorts_narration,
             output_filename=f"shorts_{video_id}.mp3"
         )
+        log("  🎙️ [VOICEOVER] Generated studio-quality Neural TTS narration with word timestamps")
 
-        # Step 3: Fetch footage — inject style keywords into queries
-        print("\nStep 3/6: Fetching stock footage (style-enhanced queries)...")
-
-        # Patch scene visual descriptions with style keywords
+        # Step 3: Stock Media Fetching
+        log("Step 3/6: Fetching visual stock footage from Pexels...")
         for scene in script.get("scenes", []):
             scene["visual_description"] = inject_style_into_query(
-                scene.get("visual_description", "cinematic"),
+                scene.get("visual_description", "cinematic footage"),
                 art_style
             )
-        for scene in script.get("shorts", {}).get("scenes", []):
-            scene["visual_description"] = inject_style_into_query(
-                scene.get("visual_description", "cinematic"),
-                art_style
-            )
+        if "shorts" in script and "scenes" in script["shorts"]:
+            for scene in script["shorts"]["scenes"]:
+                scene["visual_description"] = inject_style_into_query(
+                    scene.get("visual_description", "cinematic vertical"),
+                    art_style
+                )
 
         landscape_clips = media_fetcher.fetch_all_scene_videos(script, for_tiktok=False)
-        shorts_stub     = {"scenes": script["shorts"]["scenes"]}
-        portrait_clips  = media_fetcher.fetch_all_scene_videos(shorts_stub, for_tiktok=True)
+        shorts_stub = {"scenes": script.get("shorts", {}).get("scenes", script.get("scenes", []))}
+        portrait_clips = media_fetcher.fetch_all_scene_videos(shorts_stub, for_tiktok=True)
+        log(f"  📥 [STOCK HD] Retrieved {len(landscape_clips)} landscape clips + {len(portrait_clips)} portrait clips")
 
-        # Step 4a: Landscape video with full art style treatment
-        print("\nStep 4a/6: Building landscape video with cinematic effects...")
+        # Step 4a: Assemble Landscape Video (16:9)
+        log("Step 4a/6: Assembling landscape video (1280x720) with cinematic grade & subtitles...")
         youtube_video = video_builder.build_video(
             script=script,
             scene_videos=landscape_clips,
@@ -157,9 +202,10 @@ def run_single_video(idea, video_id, art_style, dry_run=False):
             art_style=art_style,
             output_folder=style_video_folder
         )
+        log(f"  🎨 [RENDER 16:9] Landscape master assembled: {os.path.basename(youtube_video)}")
 
-        # Step 4b: Shorts video
-        print("\nStep 4b/6: Building shorts video...")
+        # Step 4b: Assemble Vertical Shorts Video (9:16)
+        log("Step 4b/6: Assembling vertical Shorts / TikTok video (720x1280)...")
         shorts_video = shorts_builder.build_shorts_video(
             script=script,
             scene_videos=portrait_clips,
@@ -168,10 +214,11 @@ def run_single_video(idea, video_id, art_style, dry_run=False):
             art_style=art_style,
             output_folder=style_video_folder
         )
+        log(f"  🎨 [RENDER 9:16] Vertical viral Shorts/Reels assembled: {os.path.basename(shorts_video)}")
 
-        # Step 4c: Thumbnail (style-aware)
-        print("\nGenerating thumbnail...")
-        thumb_title = script.get("thumbnail_text", idea["youtube_title"])
+        # Step 4c: Thumbnail Generation
+        log("Step 4c/6: Generating high-CTR thumbnail...")
+        thumb_title = script.get("thumbnail_text", idea.get("youtube_title", "Viral Secret"))
         thumb_query = inject_style_into_query(
             (idea.get("search_queries") or ["viral"])[0],
             art_style
@@ -184,15 +231,29 @@ def run_single_video(idea, video_id, art_style, dry_run=False):
             art_style=art_style,
             output_folder=style_thumb_folder
         )
+        log(f"  🖼️ [THUMBNAIL] Generated 1280x720 graphic thumbnail: {os.path.basename(thumbnail)}")
 
-        # Step 5: Upload
+        # Step 5: Anti-AI Metadata Sanitizer
+        log("Step 5/6: Anti-AI Metadata Sanitizer running...")
+        if youtube_video and os.path.exists(youtube_video):
+            sanitize_video_metadata(youtube_video)
+        if shorts_video and os.path.exists(shorts_video):
+            sanitize_video_metadata(shorts_video)
+        log("  🛡️ [ANTI-AI] Stripped synthetic markers & injected authentic camera profile")
+
+        result["youtube_video"] = youtube_video
+        result["shorts_video"]  = shorts_video
+        result["thumbnail"]     = thumbnail
+
+        # Step 6: Upload Distribution / Verification
         if dry_run:
-            print(f"\nDRY RUN — files ready in: {style_video_folder}")
-            print(f"  Landscape: {youtube_video}")
-            print(f"  Shorts:    {shorts_video}")
+            log(f"\n[DRY RUN] Video created successfully! (Upload skipped)")
+            log(f"  📺 16:9 Landscape: {youtube_video}")
+            log(f"  📱 9:16 Portrait:  {shorts_video}")
             result["status"] = "success"
+            result["uploads"] = {"mode": "dry_run"}
         else:
-            print("\nStep 5/6: Uploading to all platforms...")
+            log("\nStep 6/6: Auto-posting to YouTube, Facebook, and TikTok...")
             uploads = upload_everywhere_v2(
                 youtube_video=youtube_video,
                 tiktok_video=shorts_video,
@@ -202,36 +263,35 @@ def run_single_video(idea, video_id, art_style, dry_run=False):
             )
             result["uploads"] = uploads
 
-            # Add to YouTube playlist for this style
-            yt_id     = uploads.get("youtube_main")
+            # Add to YouTube playlist
+            yt_id = uploads.get("youtube_main")
             shorts_id = uploads.get("youtube_shorts")
-
             if yt_id:
                 try:
                     playlist_id = get_or_create_playlist(art_style)
                     if playlist_id:
                         add_video_to_playlist(playlist_id, yt_id)
-                except Exception as e:
-                    print(f"[PLAYLIST] Could not add to playlist: {e}")
+                except Exception as pe:
+                    log(f"[PLAYLIST] Playlist add skipped: {pe}")
 
-            # Record in style log
             record_upload(
                 art_style=art_style,
                 youtube_id=yt_id,
                 shorts_id=shorts_id,
-                title=idea["youtube_title"]
+                title=idea.get("youtube_title", "Video")
             )
-
             result["status"] = "success"
 
-        result["youtube_video"]  = youtube_video
-        result["shorts_video"]   = shorts_video
-        result["style_folder"]   = style_video_folder
-        print(f"\nDONE: {idea['youtube_title']}")
+        # Zero-Storage Mode Cleanup
+        if not dry_run and getattr(config, "AUTO_CLEANUP_AFTER_UPLOAD", True):
+            log("\nZero-Storage Auto-Cleanup executing...")
+            cleanup_post_upload(result)
+
+        log(f"\n✅ Finished successfully: '{idea.get('youtube_title', title_hint)}'!")
 
     except Exception as e:
         import traceback
-        print(f"\nERROR: {e}")
+        log(f"\n❌ ERROR during video generation: {e}")
         traceback.print_exc()
         result["status"] = "error"
         result["error"]  = str(e)
@@ -239,98 +299,105 @@ def run_single_video(idea, video_id, art_style, dry_run=False):
     return result
 
 
-def run_batch(num_videos=1, dry_run=False):
-    """Generate and upload a batch of videos using the current art style."""
+def run_prompt_batch(prompt=None, num_videos=1, duration_seconds=60, dry_run=False, log_callback=None, art_style=None, duration=None):
+    """
+    Generate and distribute a batch of videos.
+    Can accept a specific user prompt or pull from trending topics.
+    """
+    def log(msg):
+        print(msg)
+        if log_callback:
+            log_callback(msg)
 
-    (idea_engine, script_gen, tts_engine, media_fetcher, video_builder,
-     shorts_builder, upload_everywhere_v2,
-     get_current_style, advance_video_count, get_current_output_folder,
-     inject_style_into_query, get_style_genre_overrides,
-     get_or_create_playlist, add_video_to_playlist,
-     get_style_output_folder, record_upload) = _import_modules()
-
-    start     = datetime.datetime.now()
-    timestamp = start.strftime("%Y%m%d_%H%M%S")
-
-    # Get current art style
-    art_style = get_current_style()
-
-    print("\n" + "=" * 60)
-    print(f"  AI CONTENT MACHINE v3 — {start.strftime('%Y-%m-%d %H:%M')}")
-    print(f"  Videos this run:  {num_videos}")
-    print(f"  Art style:        {art_style['name']}")
-    print(f"  Style folder:     output/videos/{art_style['folder']}/")
-    print("=" * 60)
+    if duration is not None:
+        duration_seconds = duration
 
     create_output_dirs()
     if not check_api_keys():
         return None
 
-    # Generate ideas — bias toward this style's preferred genres
-    genre_overrides = get_style_genre_overrides(art_style)
-    print(f"\nGenerating {num_videos} idea(s) for style '{art_style['name']}'...")
-    ideas = idea_engine.generate_unlimited_ideas(
-        num_videos=num_videos,
-        genre_overrides=genre_overrides
-    )
+    (idea_engine, _, _, _, _, _, _,
+     get_current_style, advance_video_count, _,
+     _, get_style_genre_overrides,
+     _, _, get_style_output_folder, _,
+     _, _) = _import_modules()
 
-    if not ideas:
-        print("No ideas generated.")
-        return None
+    start = datetime.datetime.now()
+    timestamp = start.strftime("%Y%m%d_%H%M%S")
+    if not art_style:
+        art_style = get_current_style()
+
+    log("\n" + "=" * 60)
+    log(f"  AI CONTENT MACHINE — {start.strftime('%Y-%m-%d %H:%M')}")
+    log(f"  Prompt:           {prompt if prompt else 'Auto-Trending Topics'}")
+    log(f"  Video Quantity:   {num_videos} Video{'s' if num_videos > 1 else ''}")
+    log(f"  Target Duration:  {duration_seconds}s")
+    log(f"  Art Style:        {art_style['name']}")
+    log(f"  Pipeline Mode:    {'Dry Run (Local Only)' if dry_run else 'Live Production & Auto-Post'}")
+    log("=" * 60)
+
+    ideas = []
+    if prompt:
+        if num_videos == 1:
+            ideas = [{"custom_prompt": prompt}]
+        else:
+            # Expand niche into distinct concepts
+            from google_flow_engine import expand_niche_into_ideas
+            expanded = expand_niche_into_ideas(prompt, num_ideas=num_videos)
+            ideas = expanded if expanded else [{"custom_prompt": f"{prompt} - Part {i+1}"} for i in range(num_videos)]
+    else:
+        genre_overrides = get_style_genre_overrides(art_style)
+        ideas = idea_engine.generate_unlimited_ideas(num_videos=num_videos, genre_overrides=genre_overrides)
 
     all_results = []
     for i, idea in enumerate(ideas, 1):
-        print(f"\n\n{'#'*60}")
-        print(f"# VIDEO {i} of {num_videos}")
-        print(f"{'#'*60}")
-
-        result = run_single_video(
-            idea=idea,
-            video_id=f"{timestamp}_{i}",
+        vid_id = f"{timestamp}_{i}"
+        c_prompt = idea.get("custom_prompt") if isinstance(idea, dict) else None
+        res = run_single_video(
+            idea=idea if not c_prompt else None,
+            custom_prompt=c_prompt,
+            video_id=vid_id,
             art_style=art_style,
-            dry_run=dry_run
+            duration_seconds=duration_seconds,
+            dry_run=dry_run,
+            log_callback=log_callback
         )
-        all_results.append(result)
+        all_results.append(res)
 
-    # Advance the style video counter
+    # Update style rotation
     success_count = sum(1 for r in all_results if r.get("status") == "success")
     if success_count > 0 and not dry_run:
-        style_changed, new_style = advance_video_count(success_count)
-        if style_changed:
-            print(f"\n[STYLE] New style starting: {new_style['name']}")
-            print(f"[STYLE] New folder: output/videos/{new_style['folder']}/")
+        advance_video_count(success_count)
 
-    # Save run report in the style folder
-    style_folder = get_style_output_folder(art_style)
-    report_path  = os.path.join(style_folder, f"run_report_{timestamp}.json")
+    # Save run report in output/
+    report_path = os.path.join(config.OUTPUT_DIR, f"run_report_{timestamp}.json")
     with open(report_path, "w") as f:
-        clean = []
-        for r in all_results:
-            r2 = dict(r)
-            if "idea" in r2:
-                r2["idea"] = {k: v for k, v in r2["idea"].items()
-                              if not k.startswith("_")}
-            clean.append(r2)
-        json.dump(clean, f, indent=2)
+        json.dump(all_results, f, indent=2)
 
     elapsed = (datetime.datetime.now() - start).seconds
-    print(f"\n{'='*60}")
-    print(f"  ALL DONE  {success_count}/{num_videos} videos  |  {elapsed//60}m {elapsed%60}s")
-    print(f"  Style: {art_style['name']}")
-    print(f"  Report: {report_path}")
-    print(f"{'='*60}\n")
+    log(f"\n{'='*60}")
+    log(f"🎉 ALL VIDEOS IN BATCH FINISHED: {success_count}/{num_videos} videos created in {elapsed//60}m {elapsed%60}s!")
+    log(f"📁 Report saved: {os.path.basename(report_path)}")
+    log(f"{'='*60}\n")
 
     return all_results
 
 
+def run_batch(num_videos=1, dry_run=False):
+    """Backward compatibility entry point for scheduler."""
+    return run_prompt_batch(
+        prompt=None,
+        num_videos=num_videos,
+        duration_seconds=getattr(config, "VIDEO_DURATION_SECONDS", 60),
+        dry_run=dry_run
+    )
+
+
 if __name__ == "__main__":
     dry_run = "--dry-run" in sys.argv
-    count   = 1
-
-    if "--style-status" in sys.argv:
-        from art_style_manager import get_style_status
-        get_style_status()
-        sys.exit(0)
+    count = 1
+    duration = getattr(config, "VIDEO_DURATION_SECONDS", 60)
+    user_prompt = None
 
     for arg in sys.argv:
         if arg.startswith("--count="):
@@ -338,8 +405,17 @@ if __name__ == "__main__":
                 count = int(arg.split("=")[1])
             except ValueError:
                 pass
+        elif arg.startswith("--prompt="):
+            user_prompt = arg.split("=", 1)[1]
+        elif arg.startswith("--duration="):
+            try:
+                duration = int(arg.split("=")[1])
+            except ValueError:
+                pass
 
-    if dry_run:
-        print("DRY RUN mode — videos created but NOT uploaded")
-
-    run_batch(num_videos=count, dry_run=dry_run)
+    run_prompt_batch(
+        prompt=user_prompt,
+        num_videos=count,
+        duration_seconds=duration,
+        dry_run=dry_run
+    )
