@@ -16,11 +16,16 @@ STATS_FILE = os.path.join(config.OUTPUT_DIR, "storage_savings_stats.json")
 
 
 def _load_savings_stats():
-    """Load cumulative saved disk space tracking."""
+    """Load cumulative cleaned storage tracker."""
     if os.path.exists(STATS_FILE):
         try:
             with open(STATS_FILE, "r") as f:
-                return json.load(f)
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return {
+                        "total_bytes_cleaned": data.get("total_bytes_cleaned", 0),
+                        "total_files_cleaned": data.get("total_files_cleaned", 0)
+                    }
         except Exception:
             pass
     return {"total_bytes_cleaned": 0, "total_files_cleaned": 0}
@@ -123,8 +128,8 @@ def get_storage_stats():
 
     return {
         "current_usage_mb": round(current_total_bytes / (1024 * 1024), 2),
-        "total_saved_mb": round(savings["total_bytes_cleaned"] / (1024 * 1024), 2),
-        "total_files_cleaned": savings["total_files_cleaned"],
+        "total_saved_mb": round(savings.get("total_bytes_cleaned", 0) / (1024 * 1024), 2),
+        "total_files_cleaned": savings.get("total_files_cleaned", 0),
         "auto_cleanup_enabled": getattr(config, "AUTO_CLEANUP_AFTER_UPLOAD", True),
     }
 

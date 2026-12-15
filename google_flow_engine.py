@@ -17,7 +17,7 @@ import requests
 import unicodedata
 import config
 
-DEFAULT_MODEL = getattr(config, "GEMINI_MODEL", "gemini-flash-latest")
+DEFAULT_MODEL = getattr(config, "GEMINI_MODEL", "gemini-3.5-flash")
 TOKEN_STATS_FILE = os.path.join(config.OUTPUT_DIR, "token_usage_stats.json")
 
 
@@ -343,33 +343,237 @@ Return ONLY raw JSON matching this compact structure:
     return script_data
 
 
-# ── COMPACT NICHE EXPANSION ──────────────────────────────────────────────────
+# ── COMPACT BATCH PROMPT EXPANDER (~50 TOKENS / VID) ──────────────────────────
 
-def expand_niche_into_ideas(niche_prompt, num_ideas=3, country="PH"):
-    """Compact niche expansion spending ~150 tokens total."""
-    clean_niche = sanitize_text(niche_prompt)
-    prompt = f"""Generate {num_ideas} viral video concepts for niche: "{clean_niche}".
-Return ONLY raw JSON list:
+def expand_prompt_into_batch_angles(master_prompt, num_videos=40, art_style=None):
+    """
+    Ultra-Lean Batch Angle Decomposition.
+    Takes 1 single master prompt and expands it into N unique sub-topic angles
+    while keeping the core theme intact and spending only ~40-50 tokens per video on Gemini.
+    """
+    clean_prompt = sanitize_text(master_prompt)
+    style_name = (art_style or {}).get("name", "Cinematic")
+
+    # If asking for large count (e.g. 40), split into chunks of max 20 per call for JSON stability
+    chunk_size = 20
+    remaining = num_videos
+    all_concepts = []
+
+    batch_idx = 1
+    while remaining > 0:
+        batch_count = min(remaining, chunk_size)
+        offset = len(all_concepts) + 1
+
+        prompt = f"""Generate {batch_count} UNIQUE viral video angles for the master topic: "{clean_prompt}".
+Style: {style_name}. Angle index {offset} to {offset + batch_count - 1}.
+Return ONLY a raw JSON array of compact objects (No fluff):
 [
   {{
-    "concept_title": "Concept Title",
-    "youtube_title": "Viral Numbered Title (Max 60 chars)",
-    "hook": "2s hook line",
-    "description": "2-sentence summary",
-    "genre_name": "Genre",
-    "genre_id": "genre_slug",
-    "search_queries": ["pexels query 1", "pexels query 2"],
-    "tags": ["tag1", "tag2", "tag3", "tag4"],
-    "surprise_element": "Twist"
+    "title": "Shocking Title (Max 60 chars)",
+    "hook": "2-second curiosity-gap hook",
+    "facts": [
+      "Specific punchy fact or revelation 1",
+      "Specific shocking detail or twist 2",
+      "Mind-bending takeaway or reason 3"
+    ],
+    "visual_keyword": "specific pexels video search query"
   }}
 ]"""
 
-    print(f"[GOOGLE FLOW] Expanding niche '{clean_niche}' ({num_ideas} ideas, minimal tokens)...")
-    raw = call_gemini(prompt, system_instruction=ANTI_AI_SLOP_RULES)
-    ideas = repair_and_parse_json(raw, context="Niche expansion")
-    if isinstance(ideas, dict) and "ideas" in ideas:
-        ideas = ideas["ideas"]
-    return ideas if isinstance(ideas, list) else [ideas]
+        print(f"[GOOGLE FLOW] Decomposing prompt into batch {batch_idx} ({batch_count} videos, ultra-lean tokens)...")
+        try:
+            raw = call_gemini(prompt, system_instruction=ANTI_AI_SLOP_RULES)
+            parsed = repair_and_parse_json(raw, context=f"Batch {batch_idx} expansion")
+            if isinstance(parsed, dict) and "angles" in parsed:
+                parsed = parsed["angles"]
+            elif isinstance(parsed, dict) and "items" in parsed:
+                parsed = parsed["items"]
+
+            if isinstance(parsed, list):
+                for item in parsed:
+                    if isinstance(item, dict):
+                        item["master_prompt"] = clean_prompt
+                        item["art_style_id"] = (art_style or {}).get("id", "auto")
+                        all_concepts.append(item)
+            elif isinstance(parsed, dict):
+                parsed["master_prompt"] = clean_prompt
+                parsed["art_style_id"] = (art_style or {}).get("id", "auto")
+                all_concepts.append(parsed)
+        except Exception as e:
+            print(f"[GOOGLE FLOW] Batch expansion error: {e}. Using deterministic seed fallback.")
+            for i in range(batch_count):
+                idx = len(all_concepts) + 1
+                all_concepts.append({
+                    "title": f"{clean_prompt}: Secret #{idx}",
+                    "hook": f"You won't believe what happens in {clean_prompt} part {idx}.",
+                    "facts": [
+                        f"Most people never notice this detail about {clean_prompt}.",
+                        f"The hidden science explains why this happens every time.",
+                        f"Once you see it, you can never unsee it."
+                    ],
+                    "visual_keyword": f"{clean_prompt} cinematic",
+                    "master_prompt": clean_prompt,
+                    "art_style_id": (art_style or {}).get("id", "auto")
+                })
+
+        remaining -= batch_count
+        batch_idx += 1
+
+    # Ensure exact requested count
+    all_concepts = all_concepts[:num_videos]
+    print(f"[GOOGLE FLOW] Successfully created {len(all_concepts)} distinct video concepts from 1 prompt!")
+    return all_concepts
+
+
+def build_script_from_micro_concept(micro_concept, duration_seconds=60, art_style=None):
+    """
+    Local Studio Storyboard Synthesizer (0 Extra API Tokens).
+    Converts an ultra-lean micro concept into a complete 6-scene storyboard,
+    neural voiceover narrations (16:9 + 9:16), timed subtitles, and Pexels queries.
+    """
+    title = micro_concept.get("title", "Viral Mystery")
+    hook = micro_concept.get("hook", "Look closely at this.")
+    facts = micro_concept.get("facts", ["Here is the real truth.", "Everything changes here."])
+    v_key = micro_concept.get("visual_keyword", "cinematic footage")
+    master_prompt = micro_concept.get("master_prompt", title)
+
+    # Normalize facts to at least 3 points
+    while len(facts) < 3:
+        facts.append(f"The shocking truth behind {master_prompt} is deeper than it looks.")
+
+    if duration_seconds <= 35:
+        num_scenes = 3
+        scene_durations = [8, 16, 6]
+        scenes = [
+            {
+                "scene_number": 1,
+                "scene_name": "Hook",
+                "duration_seconds": scene_durations[0],
+                "narration": hook,
+                "on_screen_text": hook[:25].upper(),
+                "visual_description": v_key,
+                "pacing": "fast"
+            },
+            {
+                "scene_number": 2,
+                "scene_name": "Point 1",
+                "duration_seconds": scene_durations[1],
+                "narration": f"{facts[0]} {facts[1]}",
+                "on_screen_text": "MIND BLOWN",
+                "visual_description": f"{v_key} detail",
+                "pacing": "medium"
+            },
+            {
+                "scene_number": 3,
+                "scene_name": "CTA",
+                "duration_seconds": scene_durations[2],
+                "narration": f"{facts[2]} Follow for the next secret.",
+                "on_screen_text": "FOLLOW FOR MORE",
+                "visual_description": "dramatic reveal",
+                "pacing": "fast"
+            }
+        ]
+    else:
+        num_scenes = 6
+        scene_durations = [8, 10, 10, 11, 10, 11]
+        cta_text = "Follow right now for part two before this gets taken down."
+        scenes = [
+            {
+                "scene_number": 1,
+                "scene_name": "Hook",
+                "duration_seconds": scene_durations[0],
+                "narration": hook,
+                "on_screen_text": hook[:24].upper(),
+                "visual_description": f"{v_key} hook",
+                "pacing": "fast"
+            },
+            {
+                "scene_number": 2,
+                "scene_name": "Point 1",
+                "duration_seconds": scene_durations[1],
+                "narration": facts[0],
+                "on_screen_text": "THE REVEAL",
+                "visual_description": f"{v_key} closeup",
+                "pacing": "medium"
+            },
+            {
+                "scene_number": 3,
+                "scene_name": "Point 2",
+                "duration_seconds": scene_durations[2],
+                "narration": facts[1],
+                "on_screen_text": "LOOK CLOSER",
+                "visual_description": f"{v_key} movement",
+                "pacing": "medium"
+            },
+            {
+                "scene_number": 4,
+                "scene_name": "Point 3",
+                "duration_seconds": scene_durations[3],
+                "narration": facts[2] if len(facts) > 2 else f"Scientists were stunned when they observed this effect in {master_prompt}.",
+                "on_screen_text": "UNBELIEVABLE",
+                "visual_description": f"{v_key} dramatic",
+                "pacing": "medium"
+            },
+            {
+                "scene_number": 5,
+                "scene_name": "Twist",
+                "duration_seconds": scene_durations[4],
+                "narration": facts[3] if len(facts) > 3 else "And that's why ninety percent of people fail to see the reality.",
+                "on_screen_text": "THE TWIST",
+                "visual_description": f"{v_key} cinematic",
+                "pacing": "fast"
+            },
+            {
+                "scene_number": 6,
+                "scene_name": "CTA",
+                "duration_seconds": scene_durations[5],
+                "narration": cta_text,
+                "on_screen_text": "FOLLOW FOR PART 2",
+                "visual_description": "dramatic conclusion",
+                "pacing": "fast"
+            }
+        ]
+
+    full_narration = " ".join(s["narration"] for s in scenes)
+    shorts_narration = f"{hook} {facts[0]} {facts[1]} Follow for more!"
+
+    shorts_scenes = [
+        {"scene_number": 1, "scene_name": "Hook", "duration_seconds": 6, "narration": hook, "on_screen_text": "WATCH THIS", "visual_description": v_key},
+        {"scene_number": 2, "scene_name": "Fact", "duration_seconds": 18, "narration": f"{facts[0]} {facts[1]}", "on_screen_text": "MIND BLOWN", "visual_description": f"{v_key} vertical"},
+        {"scene_number": 3, "scene_name": "CTA", "duration_seconds": 6, "narration": "Follow for more every day!", "on_screen_text": "FOLLOW NOW", "visual_description": "subscribe bell"}
+    ]
+
+    tag_base = re.sub(r'[^a-zA-Z0-9]', '', master_prompt.split()[0].lower()) if master_prompt else "viral"
+    tags = [tag_base, "viral", "trending", "shorts", "mindblown", "facts"]
+
+    return {
+        "title": title,
+        "genre": "Viral Concept",
+        "total_duration_seconds": duration_seconds,
+        "scenes": scenes,
+        "full_narration": full_narration,
+        "shorts": {
+            "total_duration_seconds": 30,
+            "scenes": shorts_scenes,
+            "full_narration": shorts_narration
+        },
+        "social_seo": {
+            "youtube_title": f"{title} #Shorts",
+            "youtube_description": f"{title}\n\nDiscover the shocking reality of {master_prompt}.\n\n#viral #facts #shorts #trending",
+            "youtube_tags": tags,
+            "tiktok_caption": f"{hook} 🤯 What do you think? #{tag_base} #fyp #viral #foryou",
+            "facebook_caption": f"{title}\n\n{hook} Wait until the end! 🔥\n\n#{tag_base} #viral"
+        },
+        "thumbnail_text": title[:24].upper(),
+        "thumbnail_search_query": f"{v_key} high contrast cinematic"
+    }
+
+
+# ── COMPACT NICHE EXPANSION ──────────────────────────────────────────────────
+
+def expand_niche_into_ideas(niche_prompt, num_ideas=3, country="PH"):
+    """Compact niche expansion spending minimal tokens total."""
+    return expand_prompt_into_batch_angles(niche_prompt, num_videos=num_ideas)
 
 
 # ── HEALTH CHECK / DIAGNOSTICS ───────────────────────────────────────────────

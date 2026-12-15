@@ -96,10 +96,20 @@ def run_single_video(idea=None, custom_prompt=None, video_id=None, art_style=Non
     (idea_engine, script_gen, tts_engine, media_fetcher, video_builder,
      shorts_builder, upload_everywhere_v2,
      get_current_style, advance_video_count, get_current_output_folder,
-     inject_style_into_query, _,
+     inject_style_into_query, get_style_genre_overrides,
      get_or_create_playlist, add_video_to_playlist,
      get_style_output_folder, record_upload,
      sanitize_video_metadata, cleanup_post_upload) = _import_modules()
+
+    if isinstance(art_style, str):
+        if art_style != "auto":
+            try:
+                from art_style_manager import ART_STYLES
+                art_style = next((s for s in ART_STYLES if s["id"] == art_style), None)
+            except Exception:
+                art_style = None
+        else:
+            art_style = None
 
     if art_style is None:
         art_style = get_current_style()
@@ -127,7 +137,17 @@ def run_single_video(idea=None, custom_prompt=None, video_id=None, art_style=Non
 
         # Step 1: Script Generation with Google Flow / Gemini
         log("Step 1/6: Generating viral script with Google Flow / Gemini...")
-        if custom_prompt:
+        if idea and isinstance(idea, dict) and "micro_concept" in idea:
+            script = script_gen.generate_script_from_micro_concept(
+                micro_concept=idea["micro_concept"],
+                duration_seconds=duration_seconds,
+                art_style=art_style
+            )
+            title_hint = script.get("title", title_hint)
+            idea["youtube_title"] = script.get("youtube_title", script.get("title"))
+            idea["genre_name"] = script.get("genre", "Custom Batch Angle")
+            idea["search_queries"] = [s.get("visual_description", "cinematic") for s in script.get("scenes", [])]
+        elif custom_prompt:
             script = script_gen.generate_script_from_user_prompt(
                 prompt_text=custom_prompt,
                 duration_seconds=duration_seconds,
@@ -299,10 +319,12 @@ def run_single_video(idea=None, custom_prompt=None, video_id=None, art_style=Non
     return result
 
 
-def run_prompt_batch(prompt=None, num_videos=1, duration_seconds=60, dry_run=False, log_callback=None, art_style=None, duration=None):
+def run_prompt_batch(prompt=None, num_videos=1, duration=None, art_style=None,
+                     duration_seconds=60, dry_run=False, log_callback=None, auto_queue=False, cancel_check=None):
     """
-    Generate and distribute a batch of videos.
-    Can accept a specific user prompt or pull from trending topics.
+    Run video generation for N videos from a single prompt or auto trending topics.
+    Supports dynamic video count (1 to 40+), ultra-lean prompt decomposition,
+    daily posting queue enrollment, and live cancellation.
     """
     def log(msg):
         print(msg)
@@ -322,10 +344,21 @@ def run_prompt_batch(prompt=None, num_videos=1, duration_seconds=60, dry_run=Fal
      _, _, get_style_output_folder, _,
      _, _) = _import_modules()
 
-    start = datetime.datetime.now()
-    timestamp = start.strftime("%Y%m%d_%H%M%S")
+    if isinstance(art_style, str):
+        if art_style != "auto":
+            try:
+                from art_style_manager import ART_STYLES
+                art_style = next((s for s in ART_STYLES if s["id"] == art_style), None)
+            except Exception:
+                art_style = None
+        else:
+            art_style = None
+
     if not art_style:
         art_style = get_current_style()
+
+    start = datetime.datetime.now()
+    timestamp = start.strftime("%Y%m%d_%H%M%S")
 
     log("\n" + "=" * 60)
     log(f"  AI CONTENT MACHINE — {start.strftime('%Y-%m-%d %H:%M')}")
@@ -334,27 +367,37 @@ def run_prompt_batch(prompt=None, num_videos=1, duration_seconds=60, dry_run=Fal
     log(f"  Target Duration:  {duration_seconds}s")
     log(f"  Art Style:        {art_style['name']}")
     log(f"  Pipeline Mode:    {'Dry Run (Local Only)' if dry_run else 'Live Production & Auto-Post'}")
+    if auto_queue:
+        log("  Daily Scheduler:  ✅ Auto-enroll into Daily Posting Queue")
     log("=" * 60)
+
+    if cancel_check and cancel_check():
+        log("[ABORTED] Batch generation was cancelled before starting.")
+        return []
 
     ideas = []
     if prompt:
         if num_videos == 1:
             ideas = [{"custom_prompt": prompt}]
         else:
-            # Expand niche into distinct concepts
-            from google_flow_engine import expand_niche_into_ideas
-            expanded = expand_niche_into_ideas(prompt, num_ideas=num_videos)
-            ideas = expanded if expanded else [{"custom_prompt": f"{prompt} - Part {i+1}"} for i in range(num_videos)]
+            # Ultra-Lean Prompt Decomposition into N distinct angles (~50 tokens / vid)
+            from google_flow_engine import expand_prompt_into_batch_angles
+            log(f"⚡ [BATCH EXPANDER] Decomposing '{prompt}' into {num_videos} unique angles (~50 tokens / vid)...")
+            concepts = expand_prompt_into_batch_angles(prompt, num_videos=num_videos, art_style=art_style)
+            ideas = [{"micro_concept": c, "custom_prompt": c.get("title", prompt)} for c in concepts]
     else:
         genre_overrides = get_style_genre_overrides(art_style)
         ideas = idea_engine.generate_unlimited_ideas(num_videos=num_videos, genre_overrides=genre_overrides)
 
     all_results = []
     for i, idea in enumerate(ideas, 1):
+        if cancel_check and cancel_check():
+            log(f"\n[ABORTED] Batch generation cancelled by user. Stopped at video {i-1}/{num_videos}.")
+            break
         vid_id = f"{timestamp}_{i}"
-        c_prompt = idea.get("custom_prompt") if isinstance(idea, dict) else None
+        c_prompt = idea.get("custom_prompt") if isinstance(idea, dict) and "micro_concept" not in idea else None
         res = run_single_video(
-            idea=idea if not c_prompt else None,
+            idea=idea,
             custom_prompt=c_prompt,
             video_id=vid_id,
             art_style=art_style,
@@ -363,6 +406,15 @@ def run_prompt_batch(prompt=None, num_videos=1, duration_seconds=60, dry_run=Fal
             log_callback=log_callback
         )
         all_results.append(res)
+        if cancel_check and cancel_check():
+            log(f"\n[ABORTED] Batch generation cancelled by user. Stopped at video {i}/{num_videos}.")
+            break
+
+    # Auto-enroll in daily scheduled deployment queue if requested
+    if auto_queue and all_results:
+        from scheduler import add_to_scheduled_queue
+        added = add_to_scheduled_queue(all_results)
+        log(f"\n📅 [DAILY QUEUE] Enrolled {added} video(s) into Daily Scheduler Deployment Queue!")
 
     # Update style rotation
     success_count = sum(1 for r in all_results if r.get("status") == "success")

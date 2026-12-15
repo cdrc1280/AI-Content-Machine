@@ -53,6 +53,18 @@ def generate_script_from_user_prompt(prompt_text, duration_seconds=60, art_style
     )
 
 
+def generate_script_from_micro_concept(micro_concept, duration_seconds=60, art_style=None):
+    """
+    Synthesizes complete storyboard from pre-decomposed micro-concept with 0 extra API calls.
+    """
+    from google_flow_engine import build_script_from_micro_concept
+    return build_script_from_micro_concept(
+        micro_concept=micro_concept,
+        duration_seconds=duration_seconds,
+        art_style=art_style
+    )
+
+
 def get_narration_text(script, for_shorts=False):
     """Extract full narration text for TTS voiceover."""
     if for_shorts and "shorts" in script and "full_narration" in script["shorts"]:

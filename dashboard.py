@@ -228,12 +228,26 @@ def calculate_analytics():
     }
 
 
-def start_generation_thread(prompt, num_videos, duration, dry_run, art_style_id="auto"):
+def cancel_generation():
+    """Abort currently running generation batch."""
+    if GENERATION_STATE["is_running"]:
+        GENERATION_STATE["cancel_requested"] = True
+        GENERATION_STATE["is_running"] = False
+        GENERATION_STATE["step_title"] = "Generation Cancelled"
+        GENERATION_STATE["step_desc"] = "Pipeline stopped by user."
+        GENERATION_STATE["remaining_seconds"] = 0
+        add_log("[CANCEL] Video generation batch was aborted by user.")
+        return True
+    return False
+
+
+def start_generation_thread(prompt, num_videos, duration, dry_run, art_style_id="auto", auto_queue=False):
     """Background worker for video generation."""
     if GENERATION_STATE["is_running"]:
         return False
 
     GENERATION_STATE["is_running"] = True
+    GENERATION_STATE["cancel_requested"] = False
     GENERATION_STATE["is_dry_run"] = bool(dry_run)
     GENERATION_STATE["mode"] = "dry_run" if dry_run else "live_post"
     GENERATION_STATE["current_step"] = 0
@@ -252,9 +266,9 @@ def start_generation_thread(prompt, num_videos, duration, dry_run, art_style_id=
 
     def worker():
         try:
-            add_log(f"Starting batch of {num_videos} video(s) | Duration: {duration}s | Style: {art_style_id} | Dry-Run: {dry_run}")
+            add_log(f"Starting batch of {num_videos} video(s) | Duration: {duration}s | Style: {art_style_id} | Dry-Run: {dry_run} | Daily Auto-Queue: {auto_queue}")
             if prompt:
-                add_log(f"Custom prompt: '{prompt}'")
+                add_log(f"Custom master prompt: '{prompt}'")
             else:
                 add_log("No prompt specified — auto-selecting viral trending topic")
 
@@ -273,10 +287,15 @@ def start_generation_thread(prompt, num_videos, duration, dry_run, art_style_id=
                 duration_seconds=duration,
                 art_style=custom_style,
                 dry_run=dry_run,
-                log_callback=add_log
+                log_callback=add_log,
+                auto_queue=auto_queue,
+                cancel_check=lambda: GENERATION_STATE.get("cancel_requested", False)
             )
             GENERATION_STATE["last_result"] = results
-            add_log("All videos in batch finished successfully!")
+            if GENERATION_STATE.get("cancel_requested"):
+                add_log("[CANCEL] Generation stopped upon request.")
+            else:
+                add_log("All videos in batch finished successfully!")
         except Exception as e:
             add_log(f"FATAL ERROR in generation pipeline: {e}")
             import traceback
@@ -323,19 +342,59 @@ DASHBOARD_HTML = """<!DOCTYPE html>
 </script>
 <style>
 :root {
-  --bg-dark: #07080d;
-  --bg-card: #0f111a;
-  --bg-card-hover: #141724;
+  --bg-dark: #06070b;
+  --bg-surface: #0b0d14;
+  --bg-card: #0e111a;
+  --bg-card-hover: #131724;
+  --bg-elevated: #161a29;
+  --bg-input: #080a10;
   --border: #1b1f2e;
-  --border-focus: #38bdf8;
-  --text-main: #f0f2f8;
-  --text-muted: #828a9e;
-  --accent-red: #ff3366;
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-medium: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --border-focus: #0284c7;
+  
+  --text-main: #f8fafc;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  
+  --accent-red: #f43f5e;
   --accent-cyan: #38bdf8;
-  --accent-green: #00f090;
+  --accent-green: #10b981;
   --accent-purple: #a855f7;
-  --accent-amber: #facc15;
+  --accent-amber: #f59e0b;
+  
+  --brand-primary: #0284c7;
+  --brand-gradient: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+  --brand-glow: rgba(14, 165, 233, 0.22);
+  
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+  
+  --transition-fast: 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-smooth: 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
+
+.svg-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  flex-shrink: 0;
+  width: 1em;
+  height: 1em;
+  stroke-width: 2;
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #1f2538; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #2f3752; }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
@@ -646,9 +705,41 @@ header {
 .badge-fb { background: #132442; color: #5b92e5; border: 1px solid #1c3c73; }
 .badge-tt { background: #16171f; color: #00f2fe; border: 1px solid #283747; }
 .badge-dry { background: #262112; color: #e5b95b; border: 1px solid #54441c; }
+.badge-queue { background: rgba(0, 212, 255, 0.12); color: var(--accent-cyan); border: 1px solid rgba(0, 212, 255, 0.3); }
 .status-pill { padding: 3px 8px; border-radius: 20px; font-size: 10px; font-weight: 700; }
 .status-success { background: rgba(0,240,144,0.12); color: var(--accent-green); }
 .status-failed { background: rgba(255,51,102,0.12); color: var(--accent-red); }
+.status-pending { background: rgba(0,212,255,0.12); color: var(--accent-cyan); }
+
+/* Quick Count Selector Pills */
+.count-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.count-pill-btn {
+  background: #111422;
+  border: 1px solid #22273c;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.count-pill-btn:hover {
+  background: #191e32;
+  color: #fff;
+  border-color: #3b4468;
+}
+.count-pill-btn.active {
+  background: rgba(0, 212, 255, 0.16);
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+  box-shadow: 0 0 8px rgba(0, 212, 255, 0.25);
+}
 
 /* Diagnostic Box */
 .diag-card { background: #0c0d14; border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; }
@@ -968,7 +1059,7 @@ header {
 <div id="auth-view" class="auth-wrapper">
   <div class="auth-card">
     <div class="auth-header">
-      <div class="auth-logo">🤖</div>
+      <div class="auth-logo-badge"><svg class="svg-icon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg></div>
       <div class="auth-title">AI Content Machine</div>
       <div class="auth-sub">Secure Studio & Key Vault Portal</div>
     </div>
@@ -985,7 +1076,7 @@ header {
       </div>
 
       <button type="submit" id="btn-auth-submit" class="btn-primary" style="margin-top:12px;">
-        <span>🔐 Sign In to Studio</span>
+        <span>Sign In to Studio</span>
       </button>
     </form>
   </div>
@@ -995,26 +1086,53 @@ header {
 <div id="main-dashboard-view" style="display:none;">
   <header>
     <div class="brand">
-      <div class="logo-icon">🤖</div>
+      <div class="logo-icon">
+        <svg class="svg-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+      </div>
       <div>
         <div class="brand-title">AI Content Machine</div>
-        <div class="brand-sub">Google Flow & Encrypted Vault</div>
+        <div class="brand-sub">
+          <span class="user-dot"></span>
+          <span>Google Flow 3.5 Flash Engine</span>
+        </div>
       </div>
     </div>
     <div class="nav-tabs">
-      <button class="tab-btn active" onclick="switchTab('studio')">🚀 Studio</button>
-      <button class="tab-btn" onclick="switchTab('analytics')">📊 Analytics</button>
-      <button class="tab-btn" onclick="switchTab('scheduler')">⏰ Scheduler</button>
-      <button class="tab-btn" onclick="switchTab('apis')">🔑 API Vault</button>
-      <button class="tab-btn" onclick="switchTab('security')">🛡️ Security</button>
-      <button class="tab-btn" onclick="switchTab('storage')">🧹 Storage</button>
+      <button class="tab-btn active" onclick="switchTab('studio')">
+        <svg class="svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        <span>Studio</span>
+      </button>
+      <button class="tab-btn" onclick="switchTab('analytics')">
+        <svg class="svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+        <span>Analytics</span>
+      </button>
+      <button class="tab-btn" onclick="switchTab('scheduler')">
+        <svg class="svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
+        <span>Scheduler</span>
+      </button>
+      <button class="tab-btn" onclick="switchTab('apis')">
+        <svg class="svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+        <span>API Vault</span>
+      </button>
+      <button class="tab-btn" onclick="switchTab('security')">
+        <svg class="svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span>Security</span>
+      </button>
+      <button class="tab-btn" onclick="switchTab('storage')">
+        <svg class="svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+        <span>Storage</span>
+      </button>
     </div>
     <div style="display:flex;align-items:center;gap:12px;">
       <div class="user-profile-pill">
-        <span>👤 <span id="user-display-name">admin</span></span>
-        <span id="user-admin-badge" style="color:var(--accent-green);">● Admin</span>
+        <span class="user-dot"></span>
+        <span id="user-display-name" style="color:#fff;">admin</span>
+        <span id="user-admin-badge" style="color:var(--accent-cyan);font-size:11px;">Admin</span>
       </div>
-      <button onclick="logoutUser()" class="btn-logout">🚪 Logout</button>
+      <button onclick="confirmLogoutUser()" class="btn-logout" title="Sign out of dashboard">
+        <svg class="svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+        <span>Logout</span>
+      </button>
     </div>
   </header>
 
@@ -1026,8 +1144,11 @@ header {
         <div>
           <div class="card">
             <div class="card-header">
-              <div class="card-title">💡 Video Prompt & Niche Studio</div>
-              <span style="font-size:12px;color:var(--accent-green);">● Google Flow Ready</span>
+              <div class="card-title">
+                <svg class="svg-icon" width="16" height="16" style="color:var(--accent-cyan);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+                <span>Video Prompt & Batch Studio</span>
+              </div>
+              <span class="status-pill status-success">● Flow Active</span>
             </div>
 
             <div class="form-group">
@@ -1035,25 +1156,30 @@ header {
               <textarea id="prompt-input" name="prompt" class="prompt-area" oninput="validateStudioForm()" placeholder="Enter your custom topic or niche (e.g. '5 Ancient Mysteries Science Still Cannot Solve', 'Mind-Blowing Deep Sea Creatures', 'Secret Wealth Hacks')..."></textarea>
             </div>
 
-            <div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;font-weight:700;">QUICK INSPIRATION CHIPS:</div>
+            <div style="font-size:11px;color:var(--text-muted);margin-bottom:6px;font-weight:700;">TOPIC INSPIRATION PRESETS:</div>
             <div class="chips">
-              <button type="button" class="chip" onclick="setPrompt('5 Secrets About the Deep Ocean Nobody Has Seen')" aria-label="Deep Ocean prompt">🌊 Deep Ocean</button>
-              <button type="button" class="chip" onclick="setPrompt('Greek Gods Who Would Totally Destroy Modern Weapons')" aria-label="Epic Mythology prompt">🏛️ Epic Mythology</button>
-              <button type="button" class="chip" onclick="setPrompt('Psychology Tricks That Make Anyone Agree With You')" aria-label="Dark Psychology prompt">🧠 Dark Psychology</button>
-              <button type="button" class="chip" onclick="setPrompt('Philippine Legendary Creatures That Actually Had Real Sightings')" aria-label="Pinoy Folklore prompt">🇵🇭 Pinoy Folklore</button>
-              <button type="button" class="chip" onclick="setPrompt('Mind-Blowing AI Tools in 2026 That Feel Illegal to Know')" aria-label="Future AI prompt">🤖 Future AI</button>
-              <button type="button" class="chip" onclick="setPrompt('Dark Historical Events School Kept Secret From You')" aria-label="Dark History prompt">📜 Dark History</button>
+              <button type="button" class="chip" onclick="setPrompt('5 Secrets About the Deep Ocean Nobody Has Seen')">#DeepOcean</button>
+              <button type="button" class="chip" onclick="setPrompt('Greek Gods Who Would Totally Destroy Modern Weapons')">#EpicMythology</button>
+              <button type="button" class="chip" onclick="setPrompt('Psychology Tricks That Make Anyone Agree With You')">#DarkPsychology</button>
+              <button type="button" class="chip" onclick="setPrompt('Philippine Legendary Creatures That Actually Had Real Sightings')">#PinoyFolklore</button>
+              <button type="button" class="chip" onclick="setPrompt('Mind-Blowing AI Tools in 2026 That Feel Illegal to Know')">#FutureAI</button>
+              <button type="button" class="chip" onclick="setPrompt('Dark Historical Events School Kept Secret From You')">#DarkHistory</button>
             </div>
 
             <div class="controls-row">
-              <div class="form-group">
-                <label for="video-count">Videos Count <span style="color:var(--accent-red);font-weight:800;">*</span></label>
-                <select id="video-count" name="video_count" class="select-input" onchange="validateStudioForm()">
-                  <option value="1" selected>1 Video</option>
-                  <option value="2">2 Videos</option>
-                  <option value="3">3 Videos</option>
-                  <option value="5">5 Videos</option>
-                </select>
+              <div class="form-group" style="min-width:180px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                  <label for="video-count" style="margin:0;">Videos Count <span style="color:var(--accent-red);font-weight:800;">*</span></label>
+                  <span id="pill-count-display" style="font-size:11px;font-weight:700;color:var(--accent-cyan);">1 Video</span>
+                </div>
+                <input type="number" id="video-count" name="video_count" class="text-input" min="1" max="100" value="1" oninput="onVideoCountChange(this.value)" placeholder="Enter 1 to 100">
+                <div class="count-pills">
+                  <button type="button" class="count-pill-btn active" onclick="selectQuickCount(1)">1</button>
+                  <button type="button" class="count-pill-btn" onclick="selectQuickCount(5)">5</button>
+                  <button type="button" class="count-pill-btn" onclick="selectQuickCount(10)">10</button>
+                  <button type="button" class="count-pill-btn" onclick="selectQuickCount(20)">20</button>
+                  <button type="button" class="count-pill-btn" onclick="selectQuickCount(40)" title="40-Video Daily Content Pack">40 (Daily Pack)</button>
+                </div>
               </div>
               <div class="form-group">
                 <label for="video-duration">Video Duration <span style="color:var(--accent-red);font-weight:800;">*</span></label>
@@ -1098,29 +1224,54 @@ header {
               </div>
             </div>
 
+            <!-- Daily Scheduler Queue Checkbox & Flow Token Budget Indicator -->
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+              <div style="padding:10px 12px;background:#0c0f1d;border-radius:8px;border:1px solid #1f253d;display:flex;align-items:center;justify-content:space-between;">
+                <label for="cfg-auto-queue" style="margin:0;font-size:12px;font-weight:700;color:#fff;cursor:pointer;display:flex;align-items:center;gap:8px;">
+                  <input type="checkbox" id="cfg-auto-queue" style="width:16px;height:16px;accent-color:var(--accent-cyan);cursor:pointer;">
+                  <span>Auto-Enroll in Daily Schedule</span>
+                </label>
+                <span style="font-size:10px;color:var(--accent-cyan);font-weight:700;padding:2px 6px;border-radius:4px;background:rgba(0,212,255,0.12);">1 Post/Day</span>
+              </div>
+
+              <div id="token-budget-indicator" style="padding:10px 12px;background:rgba(0,212,255,0.05);border-radius:8px;border:1px solid rgba(0,212,255,0.18);display:flex;align-items:center;gap:8px;color:var(--accent-cyan);font-size:11px;font-weight:600;">
+                <svg class="svg-icon" width="13" height="13" style="color:var(--accent-cyan);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span id="token-budget-text">Flow Budget: ~50 tokens ($0.00001) for 1 video</span>
+              </div>
+            </div>
+
             <!-- Dynamic Form Validation Hint -->
             <div id="studio-validation-hint" style="font-size:12px;margin-bottom:14px;padding:9px 12px;border-radius:8px;background:#090a10;border:1px solid #1c1f32;color:var(--text-muted);display:flex;align-items:center;gap:6px;">
-              ⚠️ <span style="color:var(--accent-amber);">Enter a topic prompt above to unlock Generation & Dry Run buttons.</span>
+              <span style="color:var(--accent-amber);">Enter a topic prompt above to unlock Generation & Dry Run buttons.</span>
             </div>
 
             <button id="btn-generate" class="btn-primary btn-disabled" onclick="handleGenerateClick(false)" disabled>
-              <span>✨ Generate & Auto-Post to FB, TikTok, YT</span>
+              <svg class="svg-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+              <span>Generate & Auto-Post to FB, TikTok, YT</span>
             </button>
             <button id="btn-dryrun" class="btn-secondary btn-disabled" onclick="handleGenerateClick(true)" disabled>
-              🧪 Test Run (Dry Run — Video Created Without Uploading)
+              <svg class="svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              <span>Test Run (Dry Run — Video Created Without Uploading)</span>
+            </button>
+            <button id="btn-cancel" class="btn-secondary" onclick="confirmCancelGeneration()" style="display:none;margin-top:10px;background:rgba(244,63,94,0.14);color:var(--accent-red);border-color:rgba(244,63,94,0.35);font-weight:700;">
+              <svg class="svg-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/></svg>
+              <span>Cancel Current Generation Batch</span>
             </button>
           </div>
 
           <!-- Active Features Badge Card -->
-          <div class="card" style="border-left: 4px solid var(--accent-green);">
-            <div class="card-title" style="margin-bottom:10px;">🛡️ Anti-AI Detection & Quality Guards</div>
-            <ul style="font-size:12px;color:#c0c6d8;margin-left:18px;line-height:1.8;">
-              <li>✅ Metadata Sanitizer (removes FFmpeg/synthetic tags)</li>
-              <li>✅ Dynamic Ken Burns & Analog Film Grain</li>
-              <li>✅ Anti-AI-slop retention script prompts</li>
-              <li>✅ Word-by-word synced viral captions</li>
-              <li>✅ Dynamic Audio Ducking under speech</li>
-              <li>✅ Zero-Storage post-upload auto-cleanup</li>
+          <div class="card" style="border-left: 3px solid var(--accent-green);">
+            <div class="card-title" style="margin-bottom:10px;">
+              <svg class="svg-icon" width="16" height="16" style="color:var(--accent-green);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <span>Anti-AI Quality & Guard Protocols</span>
+            </div>
+            <ul style="font-size:12px;color:var(--text-secondary);margin-left:18px;line-height:1.8;">
+              <li>Metadata Sanitizer (strips synthetic tags from MP4/MKV)</li>
+              <li>Dynamic Ken Burns camera motion with cinematic film grain</li>
+              <li>Anti-AI-slop retention script formatting</li>
+              <li>Word-by-word synced viral captions</li>
+              <li>Smart voiceover ducking over background audio</li>
+              <li>Zero-Storage auto cleanup upon successful upload</li>
             </ul>
           </div>
         </div>
@@ -1140,8 +1291,11 @@ header {
               <div style="text-align:right;">
                 <div id="pipeline-percent-badge" style="font-size:22px;font-weight:800;color:var(--accent-cyan);font-family:'JetBrains Mono',monospace;">0%</div>
                 <div style="display:flex;align-items:center;gap:8px;justify-content:flex-end;margin-top:2px;">
-                  <span id="pipeline-timer" style="font-size:11px;color:var(--text-muted);font-family:'JetBrains Mono',monospace;">⏱️ 00:00</span>
-                  <span id="pipeline-countdown" class="badge" style="background:#191c2c;color:var(--text-muted);font-size:10px;border:1px solid #29304c;">⏳ ETA: Idle</span>
+                  <button id="btn-cancel-monitor" onclick="confirmCancelGeneration()" class="btn-secondary" style="width:auto;margin:0;padding:3px 8px;font-size:10px;background:rgba(244,63,94,0.12);color:var(--accent-red);border-color:rgba(244,63,94,0.3);display:none;">
+                    <svg class="svg-icon" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/></svg> Cancel
+                  </button>
+                  <span id="pipeline-timer" style="font-size:11px;color:var(--text-muted);font-family:'JetBrains Mono',monospace;">00:00</span>
+                  <span id="pipeline-countdown" class="badge" style="background:#191c2c;color:var(--text-muted);font-size:10px;border:1px solid #29304c;">ETA: Idle</span>
                 </div>
               </div>
             </div>
@@ -1159,12 +1313,18 @@ header {
 
           <div class="card">
             <div class="card-header">
-              <div style="display:flex;align-items:center;gap:10px;">
-                <div class="card-title">📡 Real-Time Execution Console</div>
-                <span id="console-live-badge" class="badge" style="background:rgba(56, 189, 248, 0.12);color:var(--accent-cyan);border:1px solid rgba(56, 189, 248, 0.3);">● Live Stream</span>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <div class="card-title">
+                  <svg class="svg-icon" width="15" height="15" style="color:var(--accent-cyan);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+                  <span>Execution Telemetry Console</span>
+                </div>
+                <span id="console-live-badge" class="badge badge-queue">● Live Stream</span>
               </div>
-              <button id="btn-refresh-console" onclick="refreshLogs(true)" class="btn-secondary" style="width:auto;margin:0;padding:4px 10px;font-size:11px;display:flex;align-items:center;gap:4px;">
-                <span class="refresh-icon">↻</span> Refresh
+              <button id="btn-refresh-console" onclick="refreshLogs(true)" class="btn-secondary" style="width:auto;margin:0;padding:4px 10px;font-size:11px;">
+                <span class="refresh-icon">
+                  <svg class="svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+                </span>
+                <span>Refresh</span>
               </button>
             </div>
             <div id="console-logs" class="console-box" style="height:210px;">
@@ -1173,11 +1333,14 @@ header {
           </div>
 
           <div class="card">
-            <div class="card-title" style="margin-bottom:12px;">⚡ Multi-Platform Distribution</div>
-            <div style="font-size:12px;line-height:2;">
-              <div>▶️ <strong>YouTube</strong>: 16:9 Landscape Video + 9:16 Shorts</div>
-              <div>📱 <strong>Facebook</strong>: Page Video + High-Retention Reels</div>
-              <div>🎵 <strong>TikTok</strong>: Portrait FYP Video</div>
+            <div class="card-title" style="margin-bottom:10px;">
+              <svg class="svg-icon" width="15" height="15" style="color:var(--accent-cyan);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+              <span>Multi-Platform Distribution</span>
+            </div>
+            <div style="font-size:12px;line-height:2;color:var(--text-secondary);">
+              <div><strong>YouTube</strong>: 16:9 Landscape Video + 9:16 Shorts</div>
+              <div><strong>Facebook</strong>: Page Video + High-Retention Reels</div>
+              <div><strong>TikTok</strong>: Portrait FYP Video</div>
             </div>
           </div>
         </div>
@@ -1206,10 +1369,13 @@ header {
       </div>
 
       <!-- Token & AI Efficiency Cards -->
-      <div class="card" style="border-left:4px solid var(--accent-cyan);">
+      <div class="card" style="border-left:3px solid var(--accent-cyan);">
         <div class="card-header">
-          <div class="card-title">⚡ Token Budget & AI Cost Efficiency</div>
-          <span style="font-size:11px;color:var(--accent-cyan);font-weight:700;">Single-Pass Flash Engine</span>
+          <div class="card-title">
+            <svg class="svg-icon" width="16" height="16" style="color:var(--accent-cyan);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>Token Budget & AI Cost Economy</span>
+          </div>
+          <span class="status-pill status-pending">Single-Pass Flash Engine</span>
         </div>
         <div class="stats-grid" style="margin-bottom:0;">
           <div class="stat-box" style="background:#0c0e17;">
@@ -1233,8 +1399,14 @@ header {
 
       <div class="card">
         <div class="card-header">
-          <div class="card-title">📹 Video Creation History</div>
-          <button id="btn-refresh-analytics" onclick="loadAnalyticsData(true)" class="btn-secondary" style="width:auto;margin:0;padding:6px 14px;display:flex;align-items:center;gap:6px;"><span class="refresh-icon">↻</span> Refresh</button>
+          <div class="card-title">
+            <svg class="svg-icon" width="16" height="16" style="color:var(--accent-cyan);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></svg>
+            <span>Production History</span>
+          </div>
+          <button id="btn-refresh-analytics" onclick="loadAnalyticsData(true)" class="btn-secondary" style="width:auto;margin:0;padding:6px 14px;">
+            <span class="refresh-icon"><svg class="svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></span>
+            <span>Refresh</span>
+          </button>
         </div>
         <div style="overflow-x:auto;">
           <table class="video-table">
@@ -1258,23 +1430,26 @@ header {
     <!-- TAB 3: SCHEDULER -->
     <div id="tab-scheduler" class="tab-content">
       <!-- Master Control Banner -->
-      <div class="card" style="border-left: 4px solid var(--accent-cyan);margin-bottom:20px;">
+      <div class="card" style="border-left: 3px solid var(--accent-cyan);margin-bottom:20px;">
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;">
           <div>
-            <div class="card-title">📅 7-Day Weekly Schedule (Monday – Sunday)</div>
+            <div class="card-title">
+              <svg class="svg-icon" width="16" height="16" style="color:var(--accent-cyan);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
+              <span>Weekly Auto-Posting Matrix</span>
+            </div>
             <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">
               Configure automated posting times for each day of the week.
             </div>
           </div>
-          <div class="sched-banner-actions" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <button id="btn-toggle-daemon" onclick="toggleSchedulerDaemon()" class="btn-secondary" style="width:auto;margin:0;padding:8px 14px;font-size:12px;font-weight:700;">
-              🟢 Autopilot Daemon: Active
+          <div class="sched-banner-actions" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button id="btn-toggle-daemon" onclick="confirmToggleDaemon()" class="btn-secondary" style="width:auto;margin:0;padding:7px 13px;font-size:12px;">
+              <span>Autopilot Daemon: Active</span>
             </button>
-            <button id="btn-run-today" onclick="confirmRunToday()" class="btn-secondary" style="width:auto;margin:0;padding:8px 14px;background:rgba(255,51,102,0.12);color:var(--accent-red);border-color:rgba(255,51,102,0.3);font-size:12px;font-weight:700;">
-              ⚡ Run Today's Schedule Now
+            <button id="btn-run-today" onclick="confirmRunToday()" class="btn-secondary" style="width:auto;margin:0;padding:7px 13px;background:rgba(244,63,94,0.1);color:var(--accent-red);border-color:rgba(244,63,94,0.25);font-size:12px;">
+              <span>Run Today's Slot</span>
             </button>
-            <button id="btn-save-sched" onclick="saveWeeklySchedule()" class="btn-primary" style="width:auto;margin:0;padding:8px 18px;font-size:12px;">
-              💾 Save Weekly Schedule
+            <button id="btn-save-sched" onclick="confirmSaveWeeklySchedule()" class="btn-primary" style="width:auto;margin:0;padding:7px 16px;font-size:12px;">
+              <span>Save Schedule</span>
             </button>
           </div>
         </div>
@@ -1298,24 +1473,85 @@ header {
         <!-- Day cards rendered dynamically by JS -->
       </div>
 
+      <!-- Daily Deployment Queue Section -->
+      <div class="card" style="border-left: 3px solid var(--accent-green);margin-top:20px;">
+        <div class="card-header" style="flex-wrap:wrap;gap:12px;">
+          <div>
+            <div class="card-title">
+              <svg class="svg-icon" width="16" height="16" style="color:var(--accent-green);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
+              <span>Daily Campaign Deployment Queue</span>
+              <span id="queue-count-badge" class="badge badge-queue">0 Queued</span>
+            </div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
+              Videos generated from 40-pack single-prompt batches enrolled to auto-post daily.
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <button id="btn-refresh-queue" onclick="loadScheduledQueue(true)" class="btn-secondary" style="width:auto;margin:0;padding:6px 12px;font-size:11px;">
+              <span class="refresh-icon"><svg class="svg-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></span>
+              <span>Refresh Queue</span>
+            </button>
+            <button id="btn-deploy-next" onclick="confirmDeployNextQueueVideo()" class="btn-primary" style="width:auto;margin:0;padding:6px 14px;font-size:11px;background:var(--brand-gradient);">
+              <span>Deploy Next Video Now</span>
+            </button>
+            <button id="btn-clear-queue" onclick="confirmClearQueue()" class="btn-secondary" style="width:auto;margin:0;padding:6px 12px;font-size:11px;color:var(--accent-red);border-color:rgba(244,63,94,0.3);">
+              <span>Clear Queue</span>
+            </button>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:16px;margin:12px 0 16px 0;padding:10px 14px;background:#090a12;border-radius:8px;border:1px solid #1a1e30;font-size:12px;flex-wrap:wrap;">
+          <div>Total in Campaign: <strong id="queue-stat-total" style="color:#fff;">0</strong></div>
+          <div>Pending Auto-Post: <strong id="queue-stat-pending" style="color:var(--accent-cyan);">0</strong></div>
+          <div>Successfully Deployed: <strong id="queue-stat-deployed" style="color:var(--accent-green);">0</strong></div>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table class="video-table">
+            <thead>
+              <tr>
+                <th>Day / Slot</th>
+                <th>Video Title</th>
+                <th>Theme / Prompt</th>
+                <th>Art Style</th>
+                <th>Target</th>
+                <th>Status</th>
+                <th>Enrolled Date</th>
+              </tr>
+            </thead>
+            <tbody id="queue-table-body">
+              <tr>
+                <td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">No videos currently queued. Check "Auto-Enroll in Daily Schedule" in the Studio to schedule a 40-video batch!</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <div style="margin-top:20px;display:flex;justify-content:flex-end;">
-        <button id="btn-save-sched-bottom" onclick="saveWeeklySchedule()" class="btn-primary" style="max-width:280px;">
-          💾 Save All 7-Day Settings
+        <button id="btn-save-sched-bottom" onclick="confirmSaveWeeklySchedule()" class="btn-primary" style="max-width:280px;">
+          Save All 7-Day Settings
         </button>
       </div>
     </div>
 
     <!-- TAB 4: API VAULT & DIAGNOSTICS -->
     <div id="tab-apis" class="tab-content">
-      <div class="card" style="border-left: 4px solid var(--accent-purple);">
+      <div class="card" style="border-left: 3px solid var(--accent-purple);">
         <div class="card-header">
           <div>
-            <div class="card-title">🔐 Encrypted Dashboard Key Vault</div>
+            <div class="card-title">
+              <svg class="svg-icon" width="16" height="16" style="color:var(--accent-purple);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+              <span>Encrypted Key Vault & Health Diagnostics</span>
+            </div>
             <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">
               Keys are encrypted with AES-128/256 PBKDF2 into SQLite and never stored in plaintext .env.
             </div>
           </div>
-          <button id="btn-health-check" onclick="runHealthCheck()" class="btn-secondary" style="width:auto;margin:0;padding:8px 16px;">🔍 Test All APIs Now</button>
+          <button id="btn-health-check" onclick="runHealthCheck()" class="btn-secondary" style="width:auto;margin:0;padding:7px 14px;">
+            <svg class="svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span>Test All APIs Now</span>
+          </button>
         </div>
 
         <div id="diag-results" style="margin-top:16px;">
@@ -1359,7 +1595,7 @@ header {
 
       <!-- Key Vault Form -->
       <div class="card">
-        <div class="card-title" style="margin-bottom:16px;">⚙️ Manage Secure Vault Keys</div>
+        <div class="card-title" style="margin-bottom:16px;">Manage Secure Vault Keys</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:16px;">
           <div class="form-group">
             <label for="cfg-gemini">Google Gemini API Key</label>
@@ -1368,9 +1604,12 @@ header {
           <div class="form-group">
             <label for="cfg-gemini-model">Gemini Model</label>
             <select id="cfg-gemini-model" name="gemini_model" class="select-input">
-              <option value="gemini-flash-latest" selected>gemini-flash-latest (Recommended)</option>
+              <option value="gemini-3.5-flash" selected>gemini-3.5-flash (Recommended & Active)</option>
+              <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Ultra Fast)</option>
+              <option value="gemini-flash-lite-latest">gemini-flash-lite-latest</option>
               <option value="gemini-3.6-flash">gemini-3.6-flash</option>
               <option value="gemini-3.7-flash">gemini-3.7-flash</option>
+              <option value="gemini-flash-latest">gemini-flash-latest</option>
             </select>
           </div>
           <div class="form-group">
@@ -1399,8 +1638,8 @@ header {
           </div>
         </div>
 
-        <button id="btn-vault-save" onclick="saveVaultKeys()" class="btn-primary" style="max-width:260px;">
-          🔐 Encrypt & Save to Vault
+        <button id="btn-vault-save" onclick="confirmSaveVaultKeys()" class="btn-primary" style="max-width:260px;">
+          Encrypt & Save to Vault
         </button>
       </div>
     </div>
@@ -1410,7 +1649,7 @@ header {
       <div class="grid-2">
         <!-- Change Password -->
         <div class="card">
-          <div class="card-title" style="margin-bottom:16px;">🔑 Change Account Password</div>
+          <div class="card-title" style="margin-bottom:16px;">Change Account Password</div>
           <form onsubmit="handlePasswordChange(event)">
             <div class="form-group">
               <label for="pw-current">Current Password</label>
@@ -1424,13 +1663,13 @@ header {
               <label for="pw-confirm">Confirm New Password</label>
               <input type="password" id="pw-confirm" name="confirm_password" class="text-input" required minlength="6" autocomplete="new-password">
             </div>
-            <button type="submit" class="btn-primary" style="max-width:240px;">Update Password 🔒</button>
+            <button type="submit" class="btn-primary" style="max-width:240px;">Update Password</button>
           </form>
         </div>
 
         <!-- Create Secondary User (Admin Only) -->
         <div class="card" style="border-left:4px solid var(--accent-cyan);">
-          <div class="card-title" style="margin-bottom:8px;">👥 Create New Account</div>
+          <div class="card-title" style="margin-bottom:8px;">Create New Account</div>
           <p style="font-size:12px;color:var(--text-muted);margin-bottom:16px;">
             Public registration is closed. Only you can create authorized accounts from here.
           </p>
@@ -1447,7 +1686,7 @@ header {
               <label for="new-user-pw">Temporary Password</label>
               <input type="password" id="new-user-pw" name="new_user_password" class="text-input" placeholder="••••••••••••" required minlength="6" autocomplete="new-password">
             </div>
-            <button type="submit" class="btn-secondary" style="margin-top:0;">Create Account 👤</button>
+            <button type="submit" class="btn-secondary" style="margin-top:0;">Create Account</button>
           </form>
         </div>
       </div>
@@ -1455,7 +1694,7 @@ header {
       <!-- User List Table -->
       <div class="card">
         <div class="card-header">
-          <div class="card-title">👥 Authorized Accounts</div>
+          <div class="card-title">Authorized Accounts</div>
           <button id="btn-refresh-users" onclick="loadUsersList(true)" class="btn-secondary" style="width:auto;margin:0;padding:6px 14px;display:flex;align-items:center;gap:6px;"><span class="refresh-icon">↻</span> Refresh</button>
         </div>
         <div style="overflow-x:auto;">
@@ -1480,7 +1719,7 @@ header {
       <!-- Audit Logs -->
       <div class="card">
         <div class="card-header">
-          <div class="card-title">📜 Security Audit Log</div>
+          <div class="card-title">Security Audit Log</div>
           <button id="btn-refresh-audit" onclick="loadSecurityLogs(true)" class="btn-secondary" style="width:auto;margin:0;padding:6px 14px;display:flex;align-items:center;gap:6px;"><span class="refresh-icon">↻</span> Refresh</button>
         </div>
         <div style="overflow-x:auto;">
@@ -1505,7 +1744,7 @@ header {
     <!-- TAB 6: STORAGE -->
     <div id="tab-storage" class="tab-content">
       <div class="card">
-        <div class="card-title" style="margin-bottom:16px;">🧹 Zero-Storage Management</div>
+        <div class="card-title" style="margin-bottom:16px;">Zero-Storage Management</div>
         <p style="font-size:13px;color:var(--text-muted);margin-bottom:20px;line-height:1.6;">
           To prevent your computer storage from filling up, the machine deletes temporary video clips and scratch files after uploading.
         </p>
@@ -1523,7 +1762,7 @@ header {
 
         <div style="margin-top:20px;">
           <button id="btn-clean-storage" onclick="confirmCleanStorage()" class="btn-primary" style="max-width:300px;background:#3b1e28;border:1px solid #75293d;">
-            🧹 Clean All Scratch Media & Cache Now
+            Clean All Scratch Media & Cache Now
           </button>
         </div>
       </div>
@@ -1543,7 +1782,7 @@ header {
     
     <div class="modal-actions">
       <button onclick="closeCyberModal()" class="btn-modal-cancel">Cancel</button>
-      <button id="modal-btn-confirm" class="btn-modal-confirm">Confirm & Launch 🚀</button>
+      <button id="modal-btn-confirm" class="btn-modal-confirm">Confirm & Launch</button>
     </div>
   </div>
 </div>
@@ -1605,7 +1844,7 @@ function showDashboard(user) {
   document.getElementById('auth-view').style.display = 'none';
   document.getElementById('main-dashboard-view').style.display = 'block';
   document.getElementById('user-display-name').innerText = user.username;
-  document.getElementById('user-admin-badge').innerText = user.is_admin ? "● Admin" : "● Standard";
+  document.getElementById('user-admin-badge').innerText = user.is_admin ? "Admin" : "Standard";
   initArtStyles();
   loadVaultKeys();
   loadAnalyticsData();
@@ -1763,7 +2002,7 @@ async function deleteUser(userId, username) {
       { label: 'Username', value: username },
       { label: 'User ID', value: userId }
     ],
-    confirmText: 'Delete User 🗑️',
+    confirmText: 'Delete User',
     confirmStyle: 'linear-gradient(135deg, #ff3366, #e6004c)',
     onConfirm: async () => {
       try {
@@ -1927,7 +2166,7 @@ function closeCyberModal() {
 function showToast(message, type = 'info', duration = 4000) {
   const container = document.getElementById('toast-container');
   const toast = document.createElement('div');
-  const icon = type === 'success' ? '✅' : type === 'error' ? '❌' : type === 'warning' ? '⚠️' : '⚡';
+  const icon = type === 'success' ? '●' : type === 'error' ? '●' : type === 'warning' ? '●' : '●';
   toast.className = `toast ${type}`;
   toast.innerHTML = `<span>${icon}</span><span style="flex:1;">${message}</span>`;
   toast.onclick = () => toast.remove();
@@ -1940,6 +2179,115 @@ function showToast(message, type = 'info', duration = 4000) {
 }
 
 
+
+function confirmCancelGeneration() {
+  showCyberModal({
+    icon: '⏹️',
+    title: 'Cancel Active Generation?',
+    subtitle: 'This will immediately abort the video generation pipeline and halt all remaining videos in the current batch.',
+    confirmText: 'Stop Generation Batch',
+    confirmStyle: 'linear-gradient(135deg, #ef4444, #b91c1c)',
+    onConfirm: async () => {
+      try {
+        const res = await fetch('/api/generate/cancel', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + currentSessionToken
+          }
+        });
+        const data = await res.json();
+        showToast(data.message || "Generation cancelled.", "warning");
+        setGlobalBusyState(false);
+        pollProgress();
+      } catch(e) {
+        showToast("Error cancelling generation: " + e, "error");
+      }
+    }
+  });
+}
+
+function confirmSaveWeeklySchedule() {
+  showCyberModal({
+    icon: '📅',
+    title: 'Save 7-Day Weekly Schedule?',
+    subtitle: 'This will update your automated daily publishing slots and sync with the background autopilot daemon.',
+    confirmText: 'Save Schedule',
+    confirmStyle: 'var(--brand-gradient)',
+    onConfirm: saveWeeklySchedule
+  });
+}
+
+function confirmToggleDaemon() {
+  const isCurrentlyActive = document.getElementById('btn-toggle-daemon')?.innerText?.includes('Active');
+  showCyberModal({
+    icon: isCurrentlyActive ? '⏸️' : '▶️',
+    title: isCurrentlyActive ? 'Pause Autopilot Daemon?' : 'Activate Autopilot Daemon?',
+    subtitle: isCurrentlyActive ? 'Automated scheduled daily posting will be temporarily paused.' : 'The autopilot daemon will actively monitor your weekly time slots and post automatically.',
+    confirmText: isCurrentlyActive ? 'Pause Autopilot' : 'Activate Autopilot',
+    confirmStyle: isCurrentlyActive ? 'linear-gradient(135deg, #f59e0b, #d97706)' : 'linear-gradient(135deg, #10b981, #059669)',
+    onConfirm: toggleSchedulerDaemon
+  });
+}
+
+function confirmDeployNextQueueVideo() {
+  showCyberModal({
+    icon: '🚀',
+    title: 'Deploy Next Queued Video?',
+    subtitle: 'The next pending video in your daily schedule will be immediately published to YouTube, Facebook, and TikTok.',
+    confirmText: 'Deploy Video Now',
+    confirmStyle: 'linear-gradient(135deg, #10b981, #059669)',
+    onConfirm: deployNextQueueVideo
+  });
+}
+
+function confirmSaveVaultKeys() {
+  showCyberModal({
+    icon: '🔐',
+    title: 'Encrypt & Save Key Vault?',
+    subtitle: 'Your API keys and credentials will be encrypted with AES PBKDF2 into the secure database.',
+    confirmText: 'Save Encrypted Keys',
+    confirmStyle: 'var(--brand-gradient)',
+    onConfirm: saveVaultKeys
+  });
+}
+
+function confirmCreateUser(e) {
+  e.preventDefault();
+  const uname = document.getElementById('new-user-name').value.trim();
+  const email = document.getElementById('new-user-email').value.trim();
+  
+  if (!uname) {
+    showToast("Please enter a username", "warning");
+    return;
+  }
+  
+  showCyberModal({
+    icon: '👤',
+    title: 'Create Operator Account?',
+    subtitle: 'A new user account with dedicated vault access will be registered in the system.',
+    summaryItems: [
+      { label: 'Username', value: uname },
+      { label: 'Email', value: email || 'None' },
+      { label: 'Role', value: 'Operator' }
+    ],
+    confirmText: 'Create Account',
+    confirmStyle: 'var(--brand-gradient)',
+    onConfirm: () => handleCreateUser(e)
+  });
+}
+
+function confirmLogoutUser() {
+  showCyberModal({
+    icon: '🚪',
+    title: 'Sign Out of Studio?',
+    subtitle: 'Your active session will be cleared from this browser. You can sign back in at any time.',
+    confirmText: 'Sign Out',
+    confirmStyle: 'linear-gradient(135deg, #ef4444, #b91c1c)',
+    onConfirm: logoutUser
+  });
+}
+
 // ── STUDIO & TAB HANDLERS ───────────────────────────────────────────────────
 
 function switchTab(name) {
@@ -1949,10 +2297,164 @@ function switchTab(name) {
   document.getElementById(`tab-${name}`).classList.add('active');
 
   if (name === 'analytics') loadAnalyticsData();
-  if (name === 'scheduler') loadWeeklySchedule();
+  if (name === 'scheduler') { loadWeeklySchedule(); loadScheduledQueue(); }
   if (name === 'apis') { loadVaultKeys(); runHealthCheck(); }
   if (name === 'security') { loadUsersList(); loadSecurityLogs(); }
   if (name === 'storage') loadStorageData();
+}
+
+function onVideoCountChange(val) {
+  let num = parseInt(val) || 1;
+  if (num < 1) num = 1;
+  if (num > 100) num = 100;
+  
+  const pillDisplay = document.getElementById('pill-count-display');
+  if (pillDisplay) {
+    pillDisplay.innerText = num === 1 ? '1 Video' : `${num} Videos`;
+  }
+  
+  // Highlight matching quick pill if any
+  document.querySelectorAll('.count-pill-btn').forEach(btn => {
+    const btnVal = parseInt(btn.innerText);
+    if (btnVal === num) {
+      btn.classList.add('active');
+    } else {
+      btn.classList.remove('active');
+    }
+  });
+
+  // Calculate ~50 token budget display
+  const tokenBudget = num * 50;
+  const costEst = (tokenBudget * 0.0000002).toFixed(5);
+  const budgetText = document.getElementById('token-budget-text');
+  if (budgetText) {
+    if (num === 1) {
+      budgetText.innerText = `Flow Budget: ~50 tokens ($0.00001) for 1 video`;
+    } else {
+      budgetText.innerText = `Flow Budget: ~${tokenBudget.toLocaleString()} tokens ($${costEst}) for ${num} videos (~50/vid)`;
+    }
+  }
+
+  validateStudioForm();
+}
+
+function selectQuickCount(n) {
+  const input = document.getElementById('video-count');
+  if (input) {
+    input.value = n;
+    onVideoCountChange(n);
+  }
+}
+
+async function loadScheduledQueue(isManual = false) {
+  const btn = document.getElementById('btn-refresh-queue');
+  if (isManual && btn) {
+    btn.querySelector('.refresh-icon')?.classList.add('spinning');
+  }
+  try {
+    const res = await fetch('/api/queue', {
+      headers: { 'Authorization': 'Bearer ' + currentSessionToken }
+    });
+    if (res.status === 200) {
+      const data = await res.json();
+      const total = data.total_queued || 0;
+      const pending = data.pending || 0;
+      const deployed = data.deployed || 0;
+      const items = data.items || [];
+
+      const badge = document.getElementById('queue-count-badge');
+      if (badge) badge.innerText = `${pending} Pending / ${total} Total`;
+      if (document.getElementById('queue-stat-total')) document.getElementById('queue-stat-total').innerText = total;
+      if (document.getElementById('queue-stat-pending')) document.getElementById('queue-stat-pending').innerText = pending;
+      if (document.getElementById('queue-stat-deployed')) document.getElementById('queue-stat-deployed').innerText = deployed;
+
+      const tbody = document.getElementById('queue-table-body');
+      if (!tbody) return;
+
+      if (items.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">No videos currently queued. Check "Auto-Enroll in Daily Schedule" in the Studio to schedule a 40-video batch!</td></tr>`;
+      } else {
+        tbody.innerHTML = items.map((item, idx) => {
+          const isDep = item.status === 'deployed';
+          const isErr = item.status === 'error';
+          const statusBadge = isDep ? '<span class="status-pill status-success">✅ Deployed</span>' : (isErr ? '<span class="status-pill status-failed">❌ Error</span>' : '<span class="status-pill status-pending">⏳ Scheduled</span>');
+          const slotName = item.deployment_slot || `Day ${idx + 1}`;
+          const dateStr = item.deployed_at ? `Posted: ${item.deployed_at.slice(0,16).replace('T',' ')}` : (item.created_at || '').slice(0,10);
+          return `
+            <tr>
+              <td style="font-weight:700;color:var(--accent-cyan);">${slotName}</td>
+              <td style="font-weight:600;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${item.title || 'Untitled'}</td>
+              <td style="font-size:11px;color:var(--text-muted);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${item.master_prompt || '-'}</td>
+              <td><span class="badge badge-dry">${item.art_style || 'Auto'}</span></td>
+              <td>${item.duration || 60}s</td>
+              <td>${statusBadge}</td>
+              <td style="font-size:11px;color:var(--text-muted);font-family:monospace;">${dateStr}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      if (isManual) showToast("Daily deployment queue refreshed! 📦", "success", 1500);
+    }
+  } catch (e) {
+    if (isManual) showToast("Failed to refresh queue: " + e, "error");
+  } finally {
+    if (btn) {
+      setTimeout(() => btn.querySelector('.refresh-icon')?.classList.remove('spinning'), 400);
+    }
+  }
+}
+
+async function deployNextQueueVideo() {
+  if (isGenerationInProgress) {
+    showToast("A generation process is already running.", "warning");
+    return;
+  }
+  showToast("Deploying next queued video...", "info");
+  try {
+    const res = await fetch('/api/queue/deploy-next', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + currentSessionToken
+      }
+    });
+    const data = await res.json();
+    if (data.status === 'success' || data.id) {
+      showToast(`Deployed: '${data.title || 'Video'}'! 🚀`, "success");
+      loadScheduledQueue(false);
+    } else {
+      showToast(data.message || "No pending videos to deploy.", "info");
+    }
+  } catch (e) {
+    showToast("Error deploying queued video: " + e, "error");
+  }
+}
+
+function confirmClearQueue() {
+  showCyberModal({
+    icon: '🗑️',
+    title: 'Clear Daily Deployment Queue?',
+    subtitle: 'This will remove all pending queued videos from automated daily scheduling.',
+    confirmText: 'Clear Queue',
+    confirmStyle: 'linear-gradient(135deg, #ff3366, #e6004c)',
+    onConfirm: async () => {
+      try {
+        const res = await fetch('/api/queue/clear', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + currentSessionToken
+          }
+        });
+        const data = await res.json();
+        showToast("Scheduled deployment queue cleared!", "info");
+        loadScheduledQueue(false);
+      } catch (e) {
+        showToast("Error clearing queue: " + e, "error");
+      }
+    }
+  });
 }
 
 // ── EXPANDED ART STYLES & SEARCHABLE DROPDOWN ENGINE ───────────────────────
@@ -2136,26 +2638,40 @@ function setGlobalBusyState(isBusy) {
   // Studio Action Buttons & Validation Hint
   const btnGen = document.getElementById('btn-generate');
   const btnDry = document.getElementById('btn-dryrun');
+  const btnCancel = document.getElementById('btn-cancel');
+  const btnCancelMon = document.getElementById('btn-cancel-monitor');
   const hint = document.getElementById('studio-validation-hint');
 
   if (isBusy) {
     if (btnGen) {
-      btnGen.disabled = true;
-      btnGen.classList.add('btn-disabled');
-      btnGen.innerText = "⏳ Generation In Progress...";
+      btnGen.style.display = 'none';
     }
     if (btnDry) {
-      btnDry.disabled = true;
-      btnDry.classList.add('btn-disabled');
+      btnDry.style.display = 'none';
+    }
+    if (btnCancel) {
+      btnCancel.style.display = 'flex';
+    }
+    if (btnCancelMon) {
+      btnCancelMon.style.display = 'inline-flex';
     }
     if (hint) {
-      hint.innerHTML = '⏳ <span style="color:var(--accent-cyan);font-weight:700;">Generation pipeline running... Controls locked until current batch completes.</span>';
+      hint.innerHTML = '<span style="color:var(--accent-cyan);font-weight:700;">Generation pipeline running... Click "Cancel Current Generation" below to abort at any time.</span>';
       hint.style.borderColor = 'rgba(56, 189, 248, 0.35)';
       hint.style.background = 'rgba(56, 189, 248, 0.06)';
     }
   } else {
     if (btnGen) {
-      btnGen.innerText = "✨ Generate & Auto-Post to FB, TikTok, YT";
+      btnGen.style.display = 'flex';
+    }
+    if (btnDry) {
+      btnDry.style.display = 'flex';
+    }
+    if (btnCancel) {
+      btnCancel.style.display = 'none';
+    }
+    if (btnCancelMon) {
+      btnCancelMon.style.display = 'none';
     }
     validateStudioForm();
   }
@@ -2233,7 +2749,7 @@ function validateStudioForm() {
       btnGen.classList.add('btn-disabled');
       btnDry.classList.add('btn-disabled');
       if (hint) {
-        hint.innerHTML = '⚠️ <span style="color:var(--accent-amber);">Enter a topic prompt above to unlock Generation & Dry Run buttons.</span>';
+        hint.innerHTML = '<span style="color:var(--accent-amber);">Enter a topic prompt above to unlock Generation & Dry Run buttons.</span>';
         hint.style.borderColor = '#1c1f32';
         hint.style.background = '#090a10';
       }
@@ -2263,6 +2779,7 @@ function confirmGeneration(dryRun) {
   const styleSelect = document.getElementById('art-style');
   const styleName = styleSelect ? styleSelect.options[styleSelect.selectedIndex]?.text : 'Auto';
   const artStyle = styleSelect ? styleSelect.value : 'auto';
+  const autoQueue = document.getElementById('cfg-auto-queue')?.checked || false;
 
   const topicSummary = prompt.length > 38 ? prompt.slice(0, 38) + '...' : prompt;
 
@@ -2276,9 +2793,10 @@ function confirmGeneration(dryRun) {
         { label: 'Batch Count', value: `${count} Video(s)` },
         { label: 'Duration', value: `${duration} Seconds` },
         { label: 'Visual Style', value: styleName },
+        { label: 'Daily Auto-Schedule', value: autoQueue ? 'Yes (Enrolled into Daily Queue)' : 'No (Instant Only)' },
         { label: 'Upload Mode', value: 'Local Only (No Uploads)' }
       ],
-      confirmText: 'Start Test Run 🧪',
+      confirmText: 'Start Test Run',
       confirmStyle: 'linear-gradient(135deg, #00f090, #00b86b)',
       onConfirm: () => startGeneration(true)
     });
@@ -2292,11 +2810,12 @@ function confirmGeneration(dryRun) {
         { label: 'Batch Count', value: `${count} Video(s)` },
         { label: 'Duration', value: `${duration} Seconds` },
         { label: 'Visual Style', value: styleName },
+        { label: 'Daily Auto-Schedule', value: autoQueue ? 'Yes (Enrolled into Daily Queue)' : 'No (Instant Post)' },
         { label: 'Platforms', value: 'YouTube, Facebook & TikTok' },
         { label: 'Anti-AI Protection', value: 'Active (Metadata Scrubbed)' },
         { label: 'Zero-Storage', value: 'Auto-Cleanup on Upload' }
       ],
-      confirmText: 'Launch & Auto-Post 🚀',
+      confirmText: 'Launch & Auto-Post',
       confirmStyle: 'linear-gradient(135deg, #ff3366, #e6004c)',
       onConfirm: () => startGeneration(false)
     });
@@ -2312,9 +2831,10 @@ async function startGeneration(dryRun) {
   const count = parseInt(document.getElementById('video-count')?.value) || 1;
   const duration = parseInt(document.getElementById('video-duration')?.value) || 60;
   const art_style = document.getElementById('art-style')?.value || 'auto';
+  const auto_queue = document.getElementById('cfg-auto-queue')?.checked || false;
 
   setGlobalBusyState(true);
-  showToast(dryRun ? "Starting Test Run..." : "Starting Generation & Auto-Post...", "info");
+  showToast(dryRun ? "Starting Test Run..." : "Starting Generation...", "info");
 
   try {
     const res = await fetch('/api/generate', {
@@ -2323,7 +2843,7 @@ async function startGeneration(dryRun) {
         'Content-Type': 'application/json',
         'Authorization': 'Bearer ' + currentSessionToken
       },
-      body: JSON.stringify({ prompt, count, duration, art_style, dry_run: dryRun })
+      body: JSON.stringify({ prompt, count, duration, art_style, dry_run: dryRun, auto_queue })
     });
     const data = await res.json();
     if (data.status === 'started') {
@@ -2422,7 +2942,7 @@ function updatePipelineMonitor(data) {
       countdownElem.style.color = 'var(--accent-green)';
       countdownElem.style.background = 'rgba(0, 240, 144, 0.12)';
     } else {
-      countdownElem.innerHTML = `⏳ ETA: Idle`;
+      countdownElem.innerHTML = `ETA: Idle`;
       countdownElem.style.borderColor = '#29304c';
       countdownElem.style.color = 'var(--text-muted)';
       countdownElem.style.background = '#191c2c';
@@ -2535,11 +3055,16 @@ async function loadAnalyticsData(isManual = false) {
     const res = await fetch('/api/stats', {
       headers: { 'Authorization': 'Bearer ' + currentSessionToken }
     });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
     const data = await res.json();
-    document.getElementById('stat-total-videos').innerText = data.total_videos;
-    document.getElementById('stat-yt-posts').innerText = data.youtube_main + data.youtube_shorts;
-    document.getElementById('stat-fb-posts').innerText = data.facebook_total;
-    document.getElementById('stat-tt-posts').innerText = data.tiktok_total;
+    document.getElementById('stat-total-videos').innerText = data.total_videos ?? 0;
+    const ytMain = Number(data.youtube_main || 0);
+    const ytShorts = Number(data.youtube_shorts || 0);
+    document.getElementById('stat-yt-posts').innerText = (ytMain + ytShorts) || 0;
+    document.getElementById('stat-fb-posts').innerText = Number(data.facebook_total || 0);
+    document.getElementById('stat-tt-posts').innerText = Number(data.tiktok_total || 0);
 
     if (data.tokens) {
       document.getElementById('stat-tokens-spent').innerText = Number(data.tokens.total_tokens || 0).toLocaleString();
@@ -2580,7 +3105,7 @@ async function loadAnalyticsData(isManual = false) {
         }).join('');
       }
     }
-    if (isManual) showToast("Analytics & history refreshed! 📊", "success", 1500);
+    if (isManual) showToast("Analytics refreshed!", "success", 1500);
   } catch (e) {
     if (isManual) showToast("Failed to refresh analytics: " + e, "error");
   } finally {
@@ -2856,10 +3381,13 @@ async function loadStorageData() {
     const res = await fetch('/api/stats', {
       headers: { 'Authorization': 'Bearer ' + currentSessionToken }
     });
+    if (!res.ok) return;
     const d = await res.json();
     const st = d.storage || {};
-    document.getElementById('stat-current-storage').innerText = (st.current_usage_mb || 0) + " MB";
-    document.getElementById('stat-saved-storage').innerText = (st.total_saved_mb || 0) + " MB";
+    const curElem = document.getElementById('stat-current-storage');
+    const savElem = document.getElementById('stat-saved-storage');
+    if (curElem) curElem.innerText = (st.current_usage_mb ?? 0) + " MB";
+    if (savElem) savElem.innerText = (st.total_saved_mb ?? 0) + " MB";
   } catch (e) {}
 }
 
@@ -2881,7 +3409,7 @@ function confirmCleanStorage() {
       { label: 'Files Cleaned', value: 'Stock clips, audio temp tracks, scratch MP4s' },
       { label: 'Reports & History', value: 'Preserved (Safe)' }
     ],
-    confirmText: 'Purge Scratch Media 🧹',
+    confirmText: 'Purge Scratch Media',
     confirmStyle: 'linear-gradient(135deg, #38bdf8, #0284c7)',
     onConfirm: executeCleanStorage
   });
@@ -3069,6 +3597,15 @@ class DashboardAPIHandler(http.server.BaseHTTPRequestHandler):
                 self._send_json(ART_STYLES)
                 return
 
+            # Protected: scheduled deployment queue
+            if path == "/api/queue":
+                user = self._require_auth()
+                if not user:
+                    return
+                from scheduler import get_scheduled_queue_stats
+                self._send_json(get_scheduled_queue_stats())
+                return
+
             self._send_json({"error": "Not Found"}, status=404)
         except Exception as e:
             import traceback
@@ -3182,13 +3719,37 @@ class DashboardAPIHandler(http.server.BaseHTTPRequestHandler):
             duration = int(body.get("duration", 60))
             art_style = body.get("art_style", "auto")
             dry_run = bool(body.get("dry_run", False))
+            auto_queue = bool(body.get("auto_queue", False))
 
-            started = start_generation_thread(prompt, count, duration, dry_run, art_style)
+            started = start_generation_thread(prompt, count, duration, dry_run, art_style, auto_queue=auto_queue)
             if started:
-                log_security_event("GENERATE_LAUNCHED", user_id=user["user_id"], ip_address=ip, details=f"Batch of {count} ({duration}s, Style: {art_style}, Dry-run: {dry_run})")
+                log_security_event("GENERATE_LAUNCHED", user_id=user["user_id"], ip_address=ip, details=f"Batch of {count} ({duration}s, Style: {art_style}, Dry-run: {dry_run}, Auto-queue: {auto_queue})")
                 self._send_json({"status": "started", "message": "Video generation pipeline launched!"})
             else:
                 self._send_json({"status": "busy", "message": "A video generation process is already in progress."}, status=409)
+            return
+
+        if path == "/api/generate/cancel":
+            cancelled = cancel_generation()
+            log_security_event("GENERATE_CANCELLED", user_id=user["user_id"], ip_address=ip, details="User cancelled active generation batch")
+            self._send_json({"status": "cancelled" if cancelled else "idle", "message": "Generation aborted successfully."})
+            return
+
+        if path == "/api/queue/clear":
+            from scheduler import clear_scheduled_queue
+            clear_scheduled_queue()
+            log_security_event("QUEUE_CLEARED", user_id=user["user_id"], ip_address=ip, details="Cleared daily deployment queue")
+            self._send_json({"status": "success", "message": "Scheduled queue cleared successfully!"})
+            return
+
+        if path == "/api/queue/deploy-next":
+            from scheduler import deploy_next_queued_video
+            res = deploy_next_queued_video(dry_run=False)
+            if res:
+                log_security_event("QUEUE_DEPLOY_NEXT", user_id=user["user_id"], ip_address=ip, details=f"Deployed queued item {res.get('id')}")
+                self._send_json({"status": "success", "item": res, "title": res.get("title")})
+            else:
+                self._send_json({"status": "empty", "message": "No pending videos in queue to deploy."}, status=200)
             return
 
         if path == "/api/health-check":
