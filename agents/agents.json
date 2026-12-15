@@ -1,0 +1,9 @@
+{
+  "scout": { "provider": "claude-cli", "model": "haiku", "max_tokens": 2000, "prompt": "v1", "thinking": false },
+  "researcher": { "provider": "claude-cli", "model": "sonnet", "max_tokens": 12000, "prompt": "v1", "web": true },
+  "scriptwriter": { "provider": "claude-cli", "model": "owner", "max_tokens": 8000, "prompt": "v1" },
+  "fact_checker": { "provider": "claude-cli", "model": "sonnet", "max_tokens": 6000, "prompt": "v1" },
+  "editor": { "provider": "claude-cli", "model": "sonnet", "max_tokens": 4000, "prompt": "v1" },
+  "scene_writer": { "provider": "claude-cli", "model": "haiku", "max_tokens": 4000, "prompt": "v1", "thinking": false },
+  "metadata_writer": { "provider": "claude-cli", "model": "haiku", "max_tokens": 2000, "prompt": "v1", "thinking": false }
+}

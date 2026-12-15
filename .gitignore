@@ -1,38 +1,34 @@
-# Environment & Secrets
+# Secrets
 .env
-.env.local
-.env.*.local
-*.env
-client_secret.json
-credentials.json
-youtube_token.json
+.env.*
+!.env.example
 *token*.json
 *secret*.json
+credentials.json
+*.key
 
-# Data & Database Vaults
-data/*.db
-data/*.db-journal
-data/.vault_master.key
-data/app_secure.db
-
-# Output & Rendered Media
-output/
-*.mp4
-*.mov
-*.avi
-*.mkv
-*.mp3
-*.wav
-*.jpg
-*.jpeg
-*.png
-
-# Python & System Cache
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
+# Runtime data
+/data/
+/music/*
+!/music/.gitkeep
+*backup*.tgz
+*.db
+*.db-*
 *.log
-content_machine.log
+
+# Build output and dependencies
+node_modules/
+dist/
+.venv/
+__pycache__/
+.*_cache/
+/frontend/openapi.json
+
+# Tools
+graphify-out/
+.claude/settings.local.json
+.claude/state/
+.claude/HANDOFF.md
+CLAUDE.local.md
 .DS_Store
 Thumbs.db

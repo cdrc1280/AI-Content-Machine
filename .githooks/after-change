@@ -1,0 +1,8 @@
+#!/bin/sh
+# Shared by post-commit and post-merge: notes stale docs and refreshes the code graph (no tokens used).
+ROOT="$(git rev-parse --show-toplevel)" || exit 0
+CLAUDE_PROJECT_DIR="$ROOT" python3 "$ROOT/.claude/hooks/docs_sync.py" paths
+if [ -f "$ROOT/graphify-out/graph.json" ] && command -v graphify >/dev/null; then
+    (cd "$ROOT" && graphify update . >/dev/null 2>&1 &)
+fi
+exit 0

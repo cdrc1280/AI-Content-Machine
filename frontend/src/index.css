@@ -1,0 +1,210 @@
+@import "tailwindcss";
+@import "@fontsource-variable/hanken-grotesk";
+
+/* Each colour is light-dark(light theme, dark theme). `data-theme` on <html> forces one; without it the system decides. */
+:root {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme {
+  --color-*: initial;
+  --color-black: #000;
+  /* Surfaces, back to front. Neutral on purpose: footage has to look right next to them. */
+  --color-canvas: light-dark(oklch(0.966 0.003 230), oklch(0.165 0.007 230));
+  --color-panel: light-dark(oklch(0.995 0.001 230), oklch(0.215 0.009 230));
+  --color-well: light-dark(oklch(0.975 0.003 230), oklch(0.18 0.008 230));
+  --color-hover: light-dark(oklch(0.925 0.006 230), oklch(0.275 0.012 230));
+  /* line separates, edge outlines a control (3:1 against the panel) */
+  --color-line: light-dark(oklch(0.885 0.007 230), oklch(0.305 0.011 230));
+  --color-edge: light-dark(oklch(0.62 0.015 230), oklch(0.53 0.017 230));
+  /* Text */
+  --color-ink: light-dark(oklch(0.225 0.018 235), oklch(0.945 0.005 230));
+  --color-soft: light-dark(oklch(0.455 0.018 235), oklch(0.735 0.013 230));
+  /* Meaning */
+  --color-accent: light-dark(oklch(0.42 0.075 212), oklch(0.82 0.1 205));
+  --color-accent-strong: light-dark(oklch(0.35 0.065 212), oklch(0.88 0.085 205));
+  --color-on-accent: light-dark(oklch(0.99 0.004 212), oklch(0.2 0.035 212));
+  --color-live: light-dark(oklch(0.46 0.115 155), oklch(0.8 0.14 155));
+  --color-caution: light-dark(oklch(0.465 0.1 65), oklch(0.83 0.125 80));
+  /* The film slate: the one dark tile, dark in both themes. */
+  --color-slate: light-dark(oklch(0.27 0.028 225), oklch(0.29 0.032 222));
+  --color-on-slate: oklch(0.97 0.004 225);
+  --color-slate-soft: oklch(0.79 0.02 222);
+  --color-danger: light-dark(oklch(0.5 0.185 25), oklch(0.75 0.14 25));
+
+  --font-sans: "Hanken Grotesk Variable", system-ui, sans-serif;
+  --radius-control: 6px;
+  --radius-panel: 10px;
+  --shadow-float: 0 12px 32px -8px light-dark(oklch(0.2 0.02 235 / 0.28), oklch(0 0 0 / 0.7));
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-line);
+  }
+  body {
+    @apply bg-canvas text-ink text-[0.9375rem] leading-normal antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+  button:not(:disabled),
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+  code {
+    @apply bg-well rounded-[3px] px-1 py-0.5 text-[0.85em];
+  }
+}
+
+@utility surface {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-panel);
+  background: var(--color-panel);
+}
+
+@layer components {
+  /* The dashboard. It follows the room it has, not the screen, because the sidebar can be open or closed. */
+  .bento {
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "need" "make" "pick" "plan" "view" "goal" "show" "cost" "base";
+  }
+  @container (min-width: 36rem) {
+    .bento {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-areas: "pick pick" "need need" "plan plan" "make goal" "view view" "cost cost" "show base";
+    }
+  }
+  @container (min-width: 56rem) {
+    .bento {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-rows: minmax(13rem, auto) minmax(11rem, auto) minmax(15rem, auto);
+      grid-template-areas: "pick pick need need" "pick pick plan plan" "make view view goal" "show cost cost base";
+    }
+  }
+
+  .skeleton {
+    background: var(--color-hover);
+    animation: skeleton 1.4s ease-in-out infinite alternate;
+  }
+  /* Important, because it must win over the look of every control inside. */
+  .ghost :is(input, textarea, select, button, [data-value]) {
+    border-color: transparent !important;
+    background: var(--color-hover) !important;
+    box-shadow: none !important;
+    color: transparent !important;
+    resize: none !important;
+    animation: skeleton 1.4s ease-in-out infinite alternate;
+  }
+  .ghost [data-value]:is(p, span, strong, dd) {
+    width: fit-content;
+    border-radius: var(--radius-control);
+  }
+  .ghost input[type="range"] {
+    appearance: none;
+    border-radius: var(--radius-control);
+  }
+  .ghost input::-webkit-slider-thumb,
+  .ghost :is(button, select, [data-value]) > *,
+  .ghost [data-value]::after {
+    visibility: hidden;
+  }
+  .ghost ::placeholder {
+    color: transparent !important;
+  }
+  .loading {
+    animation: appear 0.2s 0.15s ease-out backwards;
+  }
+
+  .select {
+    appearance: none;
+  }
+  /* Chrome and Edge let the open list follow the theme. Other browsers show their own list. */
+  @supports (appearance: base-select) {
+    .select,
+    .select::picker(select) {
+      appearance: base-select;
+    }
+    .select {
+      display: flex;
+      align-items: center;
+    }
+    .select::picker-icon {
+      display: none;
+    }
+    .select::picker(select) {
+      margin-block: 4px;
+      max-height: 20rem;
+      padding: 4px;
+      border: 1px solid var(--color-line);
+      border-radius: var(--radius-panel);
+      background: var(--color-panel);
+      color: var(--color-ink);
+      box-shadow: var(--shadow-float);
+    }
+    .select option {
+      border-radius: var(--radius-control);
+      padding: 0.4rem 0.6rem;
+    }
+    .select option:hover,
+    .select option:focus-visible {
+      background: var(--color-hover);
+      outline: none;
+    }
+    .select option:checked {
+      font-weight: 600;
+      color: var(--color-accent);
+    }
+    .select option::checkmark {
+      order: 1;
+      margin-left: auto;
+    }
+  }
+
+  /* A timeline ruler: one tick every 5%. */
+  .ruler {
+    background-image: repeating-linear-gradient(to right, var(--color-edge) 0 1px, transparent 1px 5%);
+  }
+}
+
+@keyframes skeleton {
+  to {
+    opacity: 0.45;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

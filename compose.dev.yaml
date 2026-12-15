@@ -1,0 +1,17 @@
+# Hot reload. Start it with scripts/dev.sh, which adds this file to compose.yaml.
+services:
+  api:
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8765 --reload --reload-dir app --timeout-graceful-shutdown 3
+    volumes:
+      - ./backend/app:/app/app:ro
+
+  worker:
+    volumes:
+      - ./backend/app:/app/app:ro
+    # A restart waits up to stop_grace_period for an upload to finish. A render starts again from its script.
+    develop:
+      watch:
+        - action: restart
+          path: ./backend/app
+          ignore:
+            - "**/__pycache__/"

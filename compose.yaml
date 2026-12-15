@@ -1,0 +1,31 @@
+services:
+  api:
+    build: .
+    image: ai-content-machine
+    ports:
+      # 127.0.0.1 keeps the studio off your network. Do not remove it.
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - data:/data
+      - ./music:/music:ro
+      - ./agents:/agents:ro
+    init: true
+    restart: unless-stopped
+
+  worker:
+    image: ai-content-machine
+    command: python -m app.worker
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?Run "claude setup-token" and put the token in .env}
+    volumes:
+      - data:/data
+      - ./music:/music:ro
+      - ./agents:/agents:ro
+    depends_on:
+      - api
+    init: true
+    stop_grace_period: 30s
+    restart: unless-stopped
+
+volumes:
+  data:

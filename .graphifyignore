@@ -1,0 +1,5 @@
+frontend/src/shared/api/schema.d.ts
+frontend/package-lock.json
+backend/uv.lock
+backend/app/modules/content/*.json
+frontend/openapi.json

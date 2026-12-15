@@ -1,0 +1,50 @@
+[project]
+name = "ai-content-machine"
+version = "2.0.0"
+description = "Single-owner studio that writes, renders and publishes faceless videos"
+requires-python = ">=3.12"
+dependencies = [
+    "argon2-cffi>=25.1.0",
+    "cryptography>=51.0.1",
+    "edge-tts>=7.4.2",
+    "fastapi>=0.168.1",
+    "fastembed>=0.10.0",
+    "httpx>=0.29.0",
+    "pydantic-settings>=2.16.4",
+    "tzdata>=2026.6",
+    "uvicorn[standard]>=0.57.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 115
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "BLE", "S", "T20", "RUF"]
+ignore = ["S603", "S607", "RUF001", "S311"]
+
+[tool.ruff.lint.per-file-ignores]
+"app/modules/connections/vault.py" = ["S105"]
+"tests/*" = ["S101", "S105", "S106"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["ffmpeg: needs the ffmpeg binary (run inside Docker)"]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]

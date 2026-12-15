@@ -1,0 +1,134 @@
+[
+  {
+    "id": "funny_cartoon",
+    "name": "Funny Cartoon Story",
+    "description": "Animated-style funny short story with cartoon characters",
+    "tone": "silly, funny, unexpected twists"
+  },
+  {
+    "id": "greek_gods",
+    "name": "Epic Mythology Story",
+    "description": "Dramatic retelling of myths — Greek, Norse, Filipino, Roman",
+    "tone": "epic, dramatic, awe-inspiring, with modern humor twists"
+  },
+  {
+    "id": "filipino_folklore",
+    "name": "Filipino Folklore & Legends",
+    "description": "Aswang, Diwata, Engkanto, Bathala — Filipino mythology retold",
+    "tone": "mysterious, dramatic, educational, pride-inducing"
+  },
+  {
+    "id": "life_hacks",
+    "name": "Mind-Blowing Life Hack",
+    "description": "Surprisingly useful tricks people never knew existed",
+    "tone": "surprising, informative, practical, relatable"
+  },
+  {
+    "id": "ai_mind_blow",
+    "name": "AI That Will Blow Your Mind",
+    "description": "Showcasing jaw-dropping AI tools or AI-generated art",
+    "tone": "amazed, futuristic, mind-blown, FOMO-inducing"
+  },
+  {
+    "id": "satisfying_compilation",
+    "name": "Satisfying Compilation",
+    "description": "ASMR-style satisfying clips — oddly satisfying, perfect loops",
+    "tone": "calm, satisfying, hypnotic"
+  },
+  {
+    "id": "dark_history",
+    "name": "Dark History Nobody Talks About",
+    "description": "Shocking real historical events told dramatically",
+    "tone": "dark, shocking, educational, conspiracy-adjacent"
+  },
+  {
+    "id": "animal_facts",
+    "name": "Unbelievable Animal Facts",
+    "description": "Wild facts about animals most people dont know",
+    "tone": "curious, surprising, fun, educational"
+  },
+  {
+    "id": "money_secrets",
+    "name": "Money Secrets They Dont Teach You",
+    "description": "Financial tips, passive income, money mindset",
+    "tone": "authoritative, revealing, aspirational"
+  },
+  {
+    "id": "philippines_pride",
+    "name": "Philippines Amazing Facts",
+    "description": "Things that make Filipinos proud — world records, history, achievements",
+    "tone": "proud, inspiring, surprising, patriotic"
+  },
+  {
+    "id": "space_mystery",
+    "name": "Space Mystery That Keeps Scientists Up",
+    "description": "Unexplained space phenomena, alien theories, cosmic mysteries",
+    "tone": "mysterious, mind-expanding, philosophical"
+  },
+  {
+    "id": "motivational_story",
+    "name": "Rags to Riches True Story",
+    "description": "Real inspiring stories — from nothing to millions",
+    "tone": "emotional, inspiring, relatable, aspirational"
+  },
+  {
+    "id": "scary_facts",
+    "name": "Scary Facts That Will Ruin Your Day",
+    "description": "Genuinely creepy true facts about everyday things",
+    "tone": "creepy, unsettling but funny, clickbait horror"
+  },
+  {
+    "id": "food_culture",
+    "name": "Food That Went Viral",
+    "description": "Viral food trends, weird food combos, food history",
+    "tone": "mouth-watering, curious, foodie culture"
+  },
+  {
+    "id": "cartoon_battle",
+    "name": "Epic Character Battle Who Would Win",
+    "description": "Fun comparison battles — Goku vs Superman, Thanos vs Zeus",
+    "tone": "hype, competitive, debate-starter"
+  },
+  {
+    "id": "tech_future",
+    "name": "Future Tech Coming in 5 Years",
+    "description": "Real upcoming technology that sounds like sci-fi",
+    "tone": "amazed, forward-thinking, FOMO"
+  },
+  {
+    "id": "psychology_trick",
+    "name": "Psychology Trick That Actually Works",
+    "description": "Dark psychology, mind tricks, persuasion secrets",
+    "tone": "clever, slightly dark, super useful"
+  },
+  {
+    "id": "ocean_deep",
+    "name": "Deep Ocean Creature Nobody Has Seen",
+    "description": "Real deep sea creatures that look like alien monsters",
+    "tone": "terrifying, fascinating, nature horror"
+  },
+  {
+    "id": "viral_trend_react",
+    "name": "Reacting to Todays Wildest Trend",
+    "description": "Commentary on whatever is viral right now",
+    "tone": "relatable, funny, current, conversational"
+  },
+  {
+    "id": "hidden_places",
+    "name": "Hidden Places You Wont Believe Exist",
+    "description": "Secret locations, hidden gems — Philippines and worldwide",
+    "tone": "wonder, wanderlust, bucket-list energy"
+  },
+  {
+    "id": "funny_history",
+    "name": "Funny Moments in History",
+    "description": "Hilariously stupid things that actually happened in history",
+    "tone": "funny, sarcastic, educational comedy"
+  },
+  {
+    "id": "bible_stories",
+    "name": "Epic Bible Story Retold",
+    "description": "Dramatic retelling of powerful Bible stories",
+    "tone": "epic, spiritual, inspiring, dramatic"
+  }
+]

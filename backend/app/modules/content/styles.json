@@ -1,0 +1,481 @@
+[
+  {
+    "id": "dark_fantasy",
+    "name": "Dark Fantasy & Horror",
+    "description": "Moody, dark, supernatural — think aswang, myths, cursed places",
+    "contrast": 1.45,
+    "saturation": 0.75,
+    "sharpness": 1.2,
+    "brightness": 0.82,
+    "tint": "cold",
+    "tint_strength": 0.18,
+    "letterbox": true,
+    "vignette": 160,
+    "caption_color": [
+      200,
+      30,
+      30
+    ],
+    "keywords": [
+      "dark",
+      "moody",
+      "dramatic",
+      "cinematic",
+      "fog"
+    ],
+    "genres": [
+      "filipino_folklore",
+      "dark_history",
+      "scary_facts",
+      "greek_gods",
+      "ocean_deep",
+      "bible_stories"
+    ],
+    "playlist_title": "Dark Legends & Cursed Stories",
+    "playlist_description": "Dark mythology, folklore, and horror facts told cinematically"
+  },
+  {
+    "id": "cinematic_doc",
+    "name": "Cinematic Documentary",
+    "description": "Clean, authoritative, professional — National Geographic vibes",
+    "contrast": 1.3,
+    "saturation": 1.1,
+    "sharpness": 1.3,
+    "brightness": 0.95,
+    "tint": "none",
+    "tint_strength": 0,
+    "letterbox": true,
+    "vignette": 90,
+    "caption_color": [
+      255,
+      214,
+      64
+    ],
+    "keywords": [
+      "cinematic",
+      "professional",
+      "documentary",
+      "clean"
+    ],
+    "genres": [
+      "space_mystery",
+      "animal_facts",
+      "ocean_deep",
+      "dark_history",
+      "tech_future",
+      "philippines_pride"
+    ],
+    "playlist_title": "Cinematic Facts & Discoveries",
+    "playlist_description": "Mind-blowing facts presented in documentary style"
+  },
+  {
+    "id": "lofi_aesthetic",
+    "name": "Lofi Aesthetic",
+    "description": "Warm, cozy, nostalgic — vintage film look",
+    "contrast": 1.1,
+    "saturation": 0.85,
+    "sharpness": 0.9,
+    "brightness": 1.08,
+    "tint": "warm",
+    "tint_strength": 0.22,
+    "letterbox": false,
+    "vignette": 70,
+    "caption_color": [
+      255,
+      220,
+      150
+    ],
+    "keywords": [
+      "cozy",
+      "warm",
+      "vintage",
+      "aesthetic",
+      "soft"
+    ],
+    "genres": [
+      "life_hacks",
+      "food_culture",
+      "philippines_pride",
+      "motivational_story",
+      "hidden_places",
+      "funny_history"
+    ],
+    "playlist_title": "Chill Facts & Lofi Stories",
+    "playlist_description": "Relaxing, feel-good videos with a warm vintage look"
+  },
+  {
+    "id": "neon_cyberpunk",
+    "name": "Neon Cyberpunk",
+    "description": "Electric, vibrant, futuristic — high energy",
+    "contrast": 1.5,
+    "saturation": 1.6,
+    "sharpness": 1.4,
+    "brightness": 0.9,
+    "tint": "cold",
+    "tint_strength": 0.12,
+    "letterbox": true,
+    "vignette": 130,
+    "caption_color": [
+      0,
+      255,
+      200
+    ],
+    "keywords": [
+      "neon",
+      "futuristic",
+      "technology",
+      "electric",
+      "urban night"
+    ],
+    "genres": [
+      "ai_mind_blow",
+      "tech_future",
+      "space_mystery",
+      "cartoon_battle",
+      "psychology_trick",
+      "money_secrets"
+    ],
+    "playlist_title": "Neon Tech & Future Shock",
+    "playlist_description": "AI, future tech, and mind-blowing science with a cyberpunk edge"
+  },
+  {
+    "id": "nature_epic",
+    "name": "Nature Epic",
+    "description": "Breathtaking nature, wildlife, oceans — Planet Earth quality",
+    "contrast": 1.25,
+    "saturation": 1.35,
+    "sharpness": 1.25,
+    "brightness": 1.05,
+    "tint": "none",
+    "tint_strength": 0,
+    "letterbox": true,
+    "vignette": 80,
+    "caption_color": [
+      255,
+      214,
+      64
+    ],
+    "keywords": [
+      "nature",
+      "wildlife",
+      "aerial drone",
+      "ocean",
+      "landscape"
+    ],
+    "genres": [
+      "animal_facts",
+      "ocean_deep",
+      "hidden_places",
+      "philippines_pride",
+      "space_mystery",
+      "satisfying_compilation"
+    ],
+    "playlist_title": "Epic Nature & Wildlife",
+    "playlist_description": "The most stunning and shocking nature content you'll see today"
+  },
+  {
+    "id": "true_crime_mystery",
+    "name": "True Crime & Mystery",
+    "description": "Grainy, suspenseful, investigative — unsolved mysteries vibe",
+    "contrast": 1.4,
+    "saturation": 0.65,
+    "sharpness": 1.1,
+    "brightness": 0.8,
+    "tint": "cold",
+    "tint_strength": 0.1,
+    "letterbox": true,
+    "vignette": 150,
+    "caption_color": [
+      255,
+      214,
+      64
+    ],
+    "keywords": [
+      "noir",
+      "mystery",
+      "dark",
+      "investigation",
+      "dramatic"
+    ],
+    "genres": [
+      "dark_history",
+      "scary_facts",
+      "psychology_trick",
+      "viral_trend_react",
+      "money_secrets",
+      "funny_history"
+    ],
+    "playlist_title": "Unsolved Mysteries & Dark Truths",
+    "playlist_description": "The stories they tried to hide — told with evidence"
+  },
+  {
+    "id": "epic_adventure",
+    "name": "Epic Adventure",
+    "description": "Wide shots, dramatic, awe-inspiring — movie trailer energy",
+    "contrast": 1.38,
+    "saturation": 1.2,
+    "sharpness": 1.3,
+    "brightness": 0.92,
+    "tint": "warm",
+    "tint_strength": 0.12,
+    "letterbox": true,
+    "vignette": 100,
+    "caption_color": [
+      255,
+      220,
+      50
+    ],
+    "keywords": [
+      "epic",
+      "cinematic",
+      "wide shot",
+      "dramatic",
+      "adventure"
+    ],
+    "genres": [
+      "greek_gods",
+      "bible_stories",
+      "motivational_story",
+      "philippines_pride",
+      "cartoon_battle",
+      "hidden_places"
+    ],
+    "playlist_title": "Epic Adventures & Legends",
+    "playlist_description": "The most epic stories ever told — mythologies, battles, discoveries"
+  },
+  {
+    "id": "hustle_motivation",
+    "name": "Hustle & Motivation",
+    "description": "Bold, energetic, aspirational — self-improvement content",
+    "contrast": 1.35,
+    "saturation": 1.25,
+    "sharpness": 1.3,
+    "brightness": 1.0,
+    "tint": "warm",
+    "tint_strength": 0.08,
+    "letterbox": false,
+    "vignette": 75,
+    "caption_color": [
+      255,
+      200,
+      0
+    ],
+    "keywords": [
+      "success",
+      "business",
+      "luxury",
+      "motivation",
+      "achievement"
+    ],
+    "genres": [
+      "money_secrets",
+      "life_hacks",
+      "psychology_trick",
+      "motivational_story",
+      "ai_mind_blow",
+      "tech_future"
+    ],
+    "playlist_title": "Mindset & Money Moves",
+    "playlist_description": "Financial secrets, psychology tricks, and life hacks that actually work"
+  },
+  {
+    "id": "asmr_satisfying",
+    "name": "Satisfying & ASMR Macro",
+    "description": "Ultra-crisp macro textures, hypnotic kinetics, satisfying physics & clean studio lighting",
+    "contrast": 1.2,
+    "saturation": 1.2,
+    "sharpness": 1.45,
+    "brightness": 1.05,
+    "tint": "none",
+    "tint_strength": 0,
+    "letterbox": false,
+    "vignette": 50,
+    "caption_color": [
+      255,
+      214,
+      64
+    ],
+    "keywords": [
+      "macro",
+      "satisfying",
+      "asmr",
+      "textures",
+      "slow motion",
+      "clean studio"
+    ],
+    "genres": [
+      "satisfying_compilation",
+      "life_hacks",
+      "science_tricks",
+      "food_culture"
+    ],
+    "playlist_title": "Hypnotic ASMR & Oddly Satisfying",
+    "playlist_description": "Relaxing and hypnotic satisfying visual moments filmed in stunning macro detail"
+  },
+  {
+    "id": "vintage_retro",
+    "name": "80s Retro VHS / Synthwave",
+    "description": "Nostalgic analog VHS tape feel, warm sunset glow, vibrant neon accents",
+    "contrast": 1.28,
+    "saturation": 1.35,
+    "sharpness": 0.95,
+    "brightness": 0.98,
+    "tint": "warm",
+    "tint_strength": 0.2,
+    "letterbox": true,
+    "vignette": 110,
+    "caption_color": [
+      255,
+      120,
+      220
+    ],
+    "keywords": [
+      "retro",
+      "vintage 80s",
+      "synthwave",
+      "analog film",
+      "neon sunset"
+    ],
+    "genres": [
+      "dark_history",
+      "funny_history",
+      "tech_future",
+      "space_mystery"
+    ],
+    "playlist_title": "80s Retro & Nostalgia Waves",
+    "playlist_description": "Nostalgic mysteries, throwback history, and synthwave aesthetics"
+  },
+  {
+    "id": "minimalist_modern",
+    "name": "Minimalist Clean Studio",
+    "description": "High-key studio lighting, sleek typography, crisp Apple-like clean design",
+    "contrast": 1.15,
+    "saturation": 0.95,
+    "sharpness": 1.35,
+    "brightness": 1.1,
+    "tint": "none",
+    "tint_strength": 0,
+    "letterbox": false,
+    "vignette": 40,
+    "caption_color": [
+      255,
+      214,
+      64
+    ],
+    "keywords": [
+      "minimalist",
+      "studio lighting",
+      "sleek",
+      "modern",
+      "white background"
+    ],
+    "genres": [
+      "psychology_trick",
+      "life_hacks",
+      "tech_future",
+      "money_secrets"
+    ],
+    "playlist_title": "Clean Perspectives & Modern Mindset",
+    "playlist_description": "Sleek, minimalist facts and high-signal concepts"
+  },
+  {
+    "id": "deep_space_cosmos",
+    "name": "Cosmic Sci-Fi & Universe",
+    "description": "Nebula colors, starry deep space awe, universe discoveries & cosmic mysteries",
+    "contrast": 1.55,
+    "saturation": 1.45,
+    "sharpness": 1.3,
+    "brightness": 0.85,
+    "tint": "cold",
+    "tint_strength": 0.15,
+    "letterbox": true,
+    "vignette": 140,
+    "caption_color": [
+      160,
+      230,
+      255
+    ],
+    "keywords": [
+      "space",
+      "nebula",
+      "galaxy",
+      "stars",
+      "universe",
+      "telescope"
+    ],
+    "genres": [
+      "space_mystery",
+      "scary_facts",
+      "tech_future",
+      "science_tricks"
+    ],
+    "playlist_title": "Cosmic Wonders & Deep Space Mysteries",
+    "playlist_description": "Journey across black holes, alien planets, and cosmic phenomena"
+  },
+  {
+    "id": "dark_academia_history",
+    "name": "Dark Academia & Classical History",
+    "description": "Antique parchment, moody library, dramatic candlelight & classical statues",
+    "contrast": 1.38,
+    "saturation": 0.8,
+    "sharpness": 1.2,
+    "brightness": 0.9,
+    "tint": "warm",
+    "tint_strength": 0.18,
+    "letterbox": true,
+    "vignette": 130,
+    "caption_color": [
+      250,
+      230,
+      180
+    ],
+    "keywords": [
+      "antique",
+      "library",
+      "classical sculpture",
+      "manuscript",
+      "dramatic lighting"
+    ],
+    "genres": [
+      "greek_gods",
+      "dark_history",
+      "bible_stories",
+      "philippines_pride"
+    ],
+    "playlist_title": "Hidden History & Ancient Secrets",
+    "playlist_description": "Ancient philosophy, classical lore, and forgotten historical scrolls"
+  },
+  {
+    "id": "anime_vibrant",
+    "name": "Vibrant Anime & Dynamic Action",
+    "description": "Pop colors, high saturation, dynamic motion, energetic comic energy",
+    "contrast": 1.45,
+    "saturation": 1.65,
+    "sharpness": 1.4,
+    "brightness": 1.05,
+    "tint": "none",
+    "tint_strength": 0,
+    "letterbox": false,
+    "vignette": 60,
+    "caption_color": [
+      255,
+      240,
+      0
+    ],
+    "keywords": [
+      "vibrant",
+      "dynamic action",
+      "fast motion",
+      "colorful",
+      "anime aesthetic"
+    ],
+    "genres": [
+      "cartoon_battle",
+      "viral_trend_react",
+      "ai_mind_blow",
+      "satisfying_compilation"
+    ],
+    "playlist_title": "Dynamic Anime Energy & High Stakes",
+    "playlist_description": "High-octane stories and comparisons presented with maximum visual energy"
+  }
+]
