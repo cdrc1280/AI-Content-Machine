@@ -6,6 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from app.modules.connections.keys import EnvKey
 from app.modules.connections.vault import Secret, get_secret, save_secret
 from app.modules.notifications import store, telegram
 from app.modules.notifications.schemas import NoticeKind, Preferences
@@ -47,15 +48,19 @@ def add(kind: NoticeKind = NoticeKind.READY) -> None:
         store.notify(conn, kind, "Title", "Body")
 
 
+@pytest.fixture(autouse=True)
+def bot_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(EnvKey.TELEGRAM_BOT_TOKEN, TOKEN)
+
+
 def connect_chat() -> None:
-    save_secret(Secret.TELEGRAM_BOT_TOKEN, TOKEN)
     save_secret(Secret.TELEGRAM_CHAT_ID, "7")
 
 
 def test_only_the_chat_with_the_one_time_code_is_connected(bot) -> None:
     updates: list[dict[str, object]] = []
     bot(lambda method, _: ok({"username": "my_bot"} if method == "getMe" else updates))
-    link = telegram.start_connect(TOKEN)
+    link = telegram.start_connect()
     updates.append({"message": {"text": "/start", "chat": {"id": 666, "type": "private"}}})
     with pytest.raises(RuleViolation):
         telegram.finish_connect()
@@ -106,6 +111,14 @@ def test_a_refused_message_is_reported_without_the_token(bot) -> None:
     add()
     store.deliver_next()
     assert store.telegram_state().last_error == "Telegram: bot was blocked by the user"
+
+
+def test_telegram_is_off_while_its_token_is_not_in_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    connect_chat()
+    monkeypatch.delenv(EnvKey.TELEGRAM_BOT_TOKEN)
+    add()
+    assert not store.telegram_state().connected
+    assert not store.deliver_next()
 
 
 def test_a_notice_that_arrives_while_reading_stays_unread(owner: TestClient) -> None:

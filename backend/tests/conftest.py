@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 from app.modules.agents import runner
 from app.modules.agents.roles import Role, role_prompt
+from app.modules.connections.keys import EnvKey
 from app.modules.connections.vault import Secret, save_secret
 from app.modules.content import meaning
 from app.modules.content.claude import Call, Reply
@@ -24,6 +25,8 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     monkeypatch.setenv("ACM_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("ACM_STATIC_DIR", str(tmp_path / "static"))
     monkeypatch.setattr(meaning, "load_model", lambda: None)  # tests never download it
+    for key in EnvKey:
+        monkeypatch.delenv(key, raising=False)  # never the keys of whoever runs the tests
     get_config.cache_clear()
     migrate()
     yield tmp_path / "data"
@@ -43,8 +46,8 @@ def owner(visitor: TestClient) -> TestClient:
 
 
 @pytest.fixture
-def connected() -> None:
-    save_secret(Secret.PEXELS_API_KEY, "pexels")
+def connected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(EnvKey.PEXELS_API_KEY, "pexels")
     save_secret(Secret.YOUTUBE_REFRESH_TOKEN, "token")
     save_secret(Secret.TIKTOK_REFRESH_TOKEN, "token")
 

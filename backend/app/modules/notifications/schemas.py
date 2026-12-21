@@ -19,6 +19,7 @@ class Preferences(BaseModel):
 
 
 class TelegramState(BaseModel):
+    token_set: bool
     connected: bool
     last_error: str | None
 
@@ -36,10 +37,6 @@ class Notice(BaseModel):
 class Notices(BaseModel):
     unread: int
     items: list[Notice]
-
-
-class BotToken(BaseModel):
-    token: str = Field(max_length=200)
 
 
 class BotLink(BaseModel):

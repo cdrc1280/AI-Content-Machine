@@ -1,7 +1,22 @@
+# From .env. Same names as backend/app/modules/connections/keys.py.
+x-platform-keys: &platform-keys
+  PEXELS_API_KEY: ${PEXELS_API_KEY:-}
+  PIXABAY_API_KEY: ${PIXABAY_API_KEY:-}
+  YOUTUBE_CLIENT_ID: ${YOUTUBE_CLIENT_ID:-}
+  YOUTUBE_CLIENT_SECRET: ${YOUTUBE_CLIENT_SECRET:-}
+  FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
+  FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
+  FACEBOOK_PAGE_ID: ${FACEBOOK_PAGE_ID:-}
+  TIKTOK_CLIENT_KEY: ${TIKTOK_CLIENT_KEY:-}
+  TIKTOK_CLIENT_SECRET: ${TIKTOK_CLIENT_SECRET:-}
+  TIKTOK_REDIRECT_URI: ${TIKTOK_REDIRECT_URI:-}
+  TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+
 services:
   api:
     build: .
     image: ai-content-machine
+    environment: *platform-keys
     ports:
       # 127.0.0.1 keeps the studio off your network. Do not remove it.
       - "127.0.0.1:8765:8765"
@@ -16,6 +31,7 @@ services:
     image: ai-content-machine
     command: python -m app.worker
     environment:
+      <<: *platform-keys
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:?Run "claude setup-token" and put the token in .env}
     volumes:
       - data:/data

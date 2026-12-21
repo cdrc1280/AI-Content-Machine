@@ -4,7 +4,7 @@ import { Link } from "react-router";
 
 type PageProps = Readonly<{
   title: string;
-  intro?: string;
+  intro?: ReactNode;
   back?: { to: string; label: string };
   action?: ReactNode;
   children: ReactNode;

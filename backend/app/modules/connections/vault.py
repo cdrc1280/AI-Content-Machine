@@ -1,4 +1,7 @@
-"""Encrypted storage for platform keys. The key file sits next to the database, readable only by the app."""
+"""Encrypted storage for what platforms issue at sign-in. Keys the owner sets live in .env (keys.py).
+
+The key file sits next to the database, readable only by the app.
+"""
 
 import os
 from enum import StrEnum
@@ -12,20 +15,10 @@ from app.shared.errors import StepFailed
 
 
 class Secret(StrEnum):
-    PEXELS_API_KEY = "pexels_api_key"
-    PIXABAY_API_KEY = "pixabay_api_key"
-    YOUTUBE_CLIENT_ID = "youtube_client_id"
-    YOUTUBE_CLIENT_SECRET = "youtube_client_secret"
     YOUTUBE_REFRESH_TOKEN = "youtube_refresh_token"
-    FACEBOOK_APP_ID = "facebook_app_id"
-    FACEBOOK_APP_SECRET = "facebook_app_secret"
     FACEBOOK_PAGE_ID = "facebook_page_id"
     FACEBOOK_PAGE_TOKEN = "facebook_page_token"
-    TIKTOK_CLIENT_KEY = "tiktok_client_key"
-    TIKTOK_CLIENT_SECRET = "tiktok_client_secret"
-    TIKTOK_REDIRECT_URI = "tiktok_redirect_uri"
     TIKTOK_REFRESH_TOKEN = "tiktok_refresh_token"
-    TELEGRAM_BOT_TOKEN = "telegram_bot_token"
     TELEGRAM_CHAT_ID = "telegram_chat_id"
 
 
@@ -60,13 +53,13 @@ def get_secret(name: Secret) -> str | None:
     try:
         return _fernet().decrypt(row["ciphertext"].encode()).decode()
     except InvalidToken as e:
-        raise StepFailed(f"{name} cannot be decrypted: vault.key was replaced. Enter it again.") from e
+        raise StepFailed(f"{name} cannot be decrypted: vault.key was replaced. Connect again.") from e
 
 
 def require_secret(name: Secret) -> str:
     value = get_secret(name)
     if not value:
-        raise StepFailed(f"Missing {name.replace('_', ' ')}. Add it on the Connections page.")
+        raise StepFailed(f"Missing {name.replace('_', ' ')}. Connect again on the Connections page.")
     return value
 
 

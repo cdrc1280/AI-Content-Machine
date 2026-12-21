@@ -66,7 +66,7 @@ const StockNeeded = () => (
     <p className="mt-0.5">
       Stock footage comes free from Pexels or Pixabay.{" "}
       <Link to="/connections" className="text-accent font-semibold underline underline-offset-4">
-        Add a free key
+        See how to add a free key
       </Link>
     </p>
   </div>

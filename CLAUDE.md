@@ -16,4 +16,4 @@
 - **Never lose a video.** Files are deleted only when every target is live.
 - **Never hide that content is AI-made.** Every upload sends the platform's AI flag. No metadata faking, no detection evasion.
 - **Claude runs on the owner's subscription** through `claude -p`, for the owner only. Never add user accounts, and never pass `ANTHROPIC_API_KEY` to it.
-- Secrets live in the vault (`connections/vault.py`) or `.env`. Never log, return or commit them.
+- The owner's keys live only in `.env` (`connections/keys.py`); tokens issued at sign-in live in the vault (`connections/vault.py`). Never log, return or commit them, and never accept a key from the browser.

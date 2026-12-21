@@ -1,5 +1,6 @@
 """Process configuration from environment variables. Owner preferences live in modules/settings."""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -30,6 +31,11 @@ class Config(BaseSettings):
     @property
     def clip_cache_dir(self) -> Path:
         return self.data_dir / "cache" / "clips"
+
+
+def read_env(name: str) -> str:
+    """For the platform keys, which have no ACM_ prefix. Their names are in connections/keys.py."""
+    return os.environ.get(name, "").strip()
 
 
 @lru_cache

@@ -1,16 +1,13 @@
 import { Check } from "lucide-react";
-import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import type { Schemas } from "@/shared/api/client";
 import { ConfirmButton } from "@/shared/components/confirm-button";
-import { Field } from "@/shared/components/field";
 import { Out } from "@/shared/components/out";
 import { Button } from "@/shared/kit/button";
-import { Input } from "@/shared/kit/input";
 import { useDisconnectTelegram, useFinishTelegram, useStartTelegram, useTestTelegram } from "./api";
 
 export const Telegram = ({ state }: Readonly<{ state: Schemas["TelegramState"] }>) =>
-  state.connected ? <Connected lastError={state.last_error} /> : <Setup />;
+  state.connected ? <Connected lastError={state.last_error} /> : <Setup tokenSet={state.token_set} />;
 
 function Connected({ lastError }: Readonly<{ lastError: string | null }>) {
   const test = useTestTelegram();
@@ -34,7 +31,7 @@ function Connected({ lastError }: Readonly<{ lastError: string | null }>) {
         <ConfirmButton
           look="danger"
           title="Disconnect Telegram?"
-          description="The saved bot token is deleted and messages stop. You can connect again later."
+          description="Messages stop. You can connect again later. The bot token stays in .env until you remove it there."
           confirm="Disconnect"
           disabled={disconnect.isPending}
           onConfirm={() => disconnect.mutate()}
@@ -46,16 +43,10 @@ function Connected({ lastError }: Readonly<{ lastError: string | null }>) {
   );
 }
 
-function Setup() {
-  const [token, setToken] = useState("");
+function Setup({ tokenSet }: Readonly<{ tokenSet: boolean }>) {
   const start = useStartTelegram();
   const finish = useFinishTelegram();
   const link = start.data;
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    start.mutate(token);
-  }
 
   return (
     <ol className="grid gap-6">
@@ -67,27 +58,29 @@ function Setup() {
         </p>
       </li>
       <li>
-        <h3 className="mb-2 font-bold">2. Paste the token</h3>
-        <form onSubmit={submit}>
-          <Field label="Bot token" hint="Stored encrypted on this computer. Treat it like a password.">
-            {(id) => (
-              <div className="flex flex-wrap gap-2">
-                <Input
-                  id={id}
-                  type="password"
-                  className="w-auto! flex-1 basis-48"
-                  autoComplete="off"
-                  required
-                  value={token}
-                  onChange={(e) => setToken(e.target.value)}
-                />
-                <Button look={link ? "outline" : "primary"} busy={start.isPending} disabled={!token.trim()}>
-                  Next
-                </Button>
-              </div>
-            )}
-          </Field>
-        </form>
+        <h3 className="font-bold">2. Add the token to .env</h3>
+        <p className="text-soft mt-1">
+          {tokenSet ? (
+            <>
+              <code>TELEGRAM_BOT_TOKEN</code> is set.
+            </>
+          ) : (
+            <>
+              Put it after <code>TELEGRAM_BOT_TOKEN=</code> in the <code>.env</code> file on this computer, run{" "}
+              <code>docker compose up -d</code>, then reload this page. Treat it like a password.
+            </>
+          )}
+        </p>
+        <Button
+          type="button"
+          className="mt-3"
+          look={link ? "outline" : "primary"}
+          busy={start.isPending}
+          disabled={!tokenSet}
+          onClick={() => start.mutate()}
+        >
+          Next
+        </Button>
       </li>
       {link && (
         <li>

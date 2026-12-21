@@ -39,7 +39,7 @@ export const useTelegram = () => useQuery({ queryKey: TELEGRAM, queryFn: () => u
 
 export const useStartTelegram = () =>
   useMutation({
-    mutationFn: (token: string) => unwrap(api.POST("/api/notifications/telegram/connect", { body: { token } })),
+    mutationFn: () => unwrap(api.POST("/api/notifications/telegram/connect")),
   });
 
 export function useFinishTelegram() {

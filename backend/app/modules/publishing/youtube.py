@@ -4,6 +4,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from app.modules.connections.keys import EnvKey, require_key
 from app.modules.connections.vault import Secret, require_secret, save_secret
 from app.modules.publishing.http import UPLOAD_TIMEOUT, call
 from app.modules.publishing.schemas import Post, Published, PublishUncertain
@@ -26,7 +27,7 @@ def redirect_uri() -> str:
 
 def consent_url(state: str) -> str:
     query = {
-        "client_id": require_secret(Secret.YOUTUBE_CLIENT_ID),
+        "client_id": require_key(EnvKey.YOUTUBE_CLIENT_ID),
         "redirect_uri": redirect_uri(),
         "response_type": "code",
         "scope": SCOPES,
@@ -179,8 +180,8 @@ def auth_header(http: httpx.Client) -> dict[str, str]:
 
 def _token(http: httpx.Client, **grant: str) -> dict[str, str]:
     client = {
-        "client_id": require_secret(Secret.YOUTUBE_CLIENT_ID),
-        "client_secret": require_secret(Secret.YOUTUBE_CLIENT_SECRET),
+        "client_id": require_key(EnvKey.YOUTUBE_CLIENT_ID),
+        "client_secret": require_key(EnvKey.YOUTUBE_CLIENT_SECRET),
     }
     try:
         reply = call(http, "Google sign-in", "POST", TOKEN_URL, data={**client, **grant})

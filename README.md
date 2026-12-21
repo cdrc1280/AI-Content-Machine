@@ -11,14 +11,14 @@ You need Docker and the [Claude Code](https://claude.com/claude-code) command li
 1. Create a token for the studio and keep it private:
    ```bash
    claude setup-token
-   cp .env.example .env    # then paste the token into .env
+   cp .env.example .env    # then paste the token and your platform keys into .env
    ```
 2. Start it:
    ```bash
    docker compose up -d --build
    ```
 3. Open http://localhost:8765 and choose a password.
-4. On **Connections**, add a free Pexels key and connect the platforms you use.
+4. On **Connections**, check that your Pexels or Pixabay key is set and connect the platforms you use.
 5. On **Studio**, create a video with "Let me review it".
 
 Scripts use your plan's normal limits. Use the studio only for yourself: Anthropic does not allow serving other people through a personal plan.
@@ -28,7 +28,7 @@ Scripts use your plan's normal limits. Use the studio only for yourself: Anthrop
 - Every upload is labelled as AI-made, as the platforms require.
 - The schedule is off until you turn it on, and the computer must be running at posting times.
 - For background music, put tracks in `music/` and save their license in the Library.
-- Back up your data: `docker run --rm -v ai-content-machine_data:/data -v "$PWD":/out alpine tar czf /out/studio-backup.tgz /data`. The backup contains your keys, so store it safely.
+- Back up your data: `docker run --rm -v ai-content-machine_data:/data -v "$PWD":/out alpine tar czf /out/studio-backup.tgz /data`. The backup contains your platform sign-ins, so store it safely.
 
 ## Develop
 

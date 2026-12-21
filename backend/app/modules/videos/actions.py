@@ -42,7 +42,7 @@ def create_batch(new: NewBatch) -> int:
 
 def require_ready_to_make(mode: Mode, drawn: bool = False) -> None:
     if not drawn and not has_stock_key():
-        raise RuleViolation("Add a Pexels or Pixabay key on the Connections page first")
+        raise RuleViolation("Add PEXELS_API_KEY or PIXABAY_API_KEY to .env first, then run: docker compose up -d")
     if mode is Mode.PUBLISH:
         _require_targets()
 

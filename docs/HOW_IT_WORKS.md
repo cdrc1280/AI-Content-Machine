@@ -119,20 +119,23 @@ So a normal one-minute video takes 6 calls, and 12 when it needs both revisions.
 | Name | Where you get it | Where it is kept | Used for |
 |---|---|---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | Run `claude setup-token` | `.env`, passed only to the worker | Topics and scripts |
-| Pexels API key | [pexels.com/api](https://www.pexels.com/api/) (free) | Vault | Finding clips |
-| Pixabay API key | [pixabay.com/api/docs](https://pixabay.com/api/docs/) (free) | Vault | Finding clips when Pexels has too few |
-| YouTube client ID and secret | [Google Cloud credentials](https://console.cloud.google.com/apis/credentials) | Vault | Signing in to Google |
+| Pexels API key: `PEXELS_API_KEY` | [pexels.com/api](https://www.pexels.com/api/) (free) | `.env` | Finding clips |
+| Pixabay API key: `PIXABAY_API_KEY` | [pixabay.com/api/docs](https://pixabay.com/api/docs/) (free) | `.env` | Finding clips when Pexels has too few |
+| YouTube client ID and secret: `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` | [Google Cloud credentials](https://console.cloud.google.com/apis/credentials) | `.env` | Signing in to Google |
 | YouTube refresh token | Saved for you after "Connect YouTube" | Vault | Getting a short-lived access token for each upload |
-| Facebook app ID and secret | Your app on [developers.facebook.com](https://developers.facebook.com/apps/) | Vault | Trading your user token for a Page token |
+| Facebook app ID and secret: `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | Your app on [developers.facebook.com](https://developers.facebook.com/apps/) | `.env` | Trading your user token for a Page token |
 | Facebook user token | [Graph API Explorer](https://developers.facebook.com/tools/explorer/) | Not saved, used once | Connecting the Page |
 | Facebook Page token | Saved for you after "Connect Page" | Vault | Uploading to the Page |
-| TikTok client key and secret | Your app on [developers.tiktok.com](https://developers.tiktok.com/) | Vault | Signing in to TikTok |
+| TikTok client key and secret: `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` | Your app on [developers.tiktok.com](https://developers.tiktok.com/) | `.env` | Signing in to TikTok |
 | TikTok refresh token | Saved for you after connecting; TikTok replaces it on every use | Vault | Getting a short-lived access token for each upload |
+| Telegram bot token: `TELEGRAM_BOT_TOKEN` | [@BotFather](https://t.me/BotFather) | `.env` | Sending notifications |
 | Studio session | Created when you sign in with your password | Browser cookie; only a hash in the database | Keeping you signed in for 14 days |
 
 Edge TTS needs no key.
 
-**The vault** is the `secrets` table in `studio.db`, encrypted with `vault.key`. The UI shows only whether a key exists, never its value. If `vault.key` is lost, every key must be entered again.
+**Your own keys** are typed only into `.env`, never into the browser. The UI shows which ones are set, never their values.
+
+**The vault** holds what the platforms hand the studio at sign-in. It is the `secrets` table in `studio.db`, encrypted with `vault.key`. If `vault.key` is lost, connect each platform again.
 
 **Keep private:** `.env`, the `data` volume and any backup of it. Never commit or share them. If one leaks, revoke the keys at each service and create new ones.
 
@@ -152,19 +155,19 @@ Open <http://localhost:8765> and choose a password of at least 10 characters. Us
 
 ### Connect services
 
-On **Connections**, open each service you need, then press **Test**.
+Put the keys in `.env` (`.env.example` lists them) and run `docker compose up -d`. Then open each service you need on **Connections** and press **Test**. If you saved keys in the studio before they moved to `.env`, run `scripts/move-keys-to-env.sh` once.
 
-- **Stock footage (required):** save a Pexels or Pixabay key. One is enough.
+- **Stock footage (required):** set `PEXELS_API_KEY` or `PIXABAY_API_KEY`. One is enough.
 - **YouTube:**
   1. In Google Cloud, enable YouTube Data API v3 and create a *Web application* OAuth client.
   2. Add the redirect address `http://localhost:8765/api/connections/youtube/callback`.
-  3. Save the client ID and secret, then press **Connect YouTube**.
+  3. Set `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET`, then press **Connect YouTube**.
 - **Facebook Page:**
-  1. Save the app ID and secret. Add the Page ID if you manage more than one Page.
+  1. Set `FACEBOOK_APP_ID` and `FACEBOOK_APP_SECRET`. Set `FACEBOOK_PAGE_ID` too if you manage more than one Page.
   2. In Graph API Explorer, create a user token with `pages_show_list`, `pages_read_engagement` and `pages_manage_posts`.
   3. Paste it and press **Connect Page**.
 - **TikTok:**
-  1. Save the client key, client secret and redirect address. The address must be an https page you own, exactly as set in your TikTok app.
+  1. Set `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` and `TIKTOK_REDIRECT_URI`. The address must be an https page you own, exactly as set in your TikTok app.
   2. Press **Approve on TikTok**.
   3. Copy the full address TikTok sends you to, paste it, and press **Finish connecting**.
 
@@ -195,7 +198,7 @@ Never run `docker compose down -v`: it deletes the `data` volume with your video
 |---|---|
 | Compose says to run `claude setup-token` | `.env` is missing or its token is empty |
 | A video fails with a "Claude Code" error | Read the message on the video page. If it is a sign-in error, create a new token, update `.env`, run `docker compose up -d`. If it is a plan limit, retry later |
-| "Add a Pexels or Pixabay key" | Save and test one on Connections |
+| "Add PEXELS_API_KEY or PIXABAY_API_KEY", or any other missing key | Put it in `.env`, then run `docker compose up -d` |
 | "Google sent no refresh token" | Remove the app's access in your Google account, then connect again |
 | YouTube disconnects after about a week | Google ends sign-ins after 7 days while the OAuth app is in "Testing". Publish the app in Google Cloud, then reconnect |
 | TikTok posts are private | Expected until TikTok audits your app |

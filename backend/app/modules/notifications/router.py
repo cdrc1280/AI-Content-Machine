@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from app.modules.notifications import store, telegram
-from app.modules.notifications.schemas import BotLink, BotToken, Notices, Preferences, TelegramState
+from app.modules.notifications.schemas import BotLink, Notices, Preferences, TelegramState
 from app.shared.errors import StepFailed
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
@@ -41,8 +41,8 @@ def read_telegram() -> TelegramState:
 
 
 @router.post("/telegram/connect")
-def connect_telegram(body: BotToken) -> BotLink:
-    return telegram.start_connect(body.token)
+def connect_telegram() -> BotLink:
+    return telegram.start_connect()
 
 
 @router.post("/telegram/finish", status_code=204)

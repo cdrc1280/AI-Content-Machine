@@ -7,16 +7,7 @@ export type Service = "pexels" | "pixabay" | "youtube" | "facebook" | "tiktok";
 export const useConnections = () => useQuery({ queryKey: KEY, queryFn: () => unwrap(api.GET("/api/connections")) });
 
 export const hasStockKey = (state: Schemas["Connections"]) =>
-  state.saved.includes("pexels_api_key") || state.saved.includes("pixabay_api_key");
-
-export function useSaveSecret() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: ({ name, value }: { name: Schemas["Secret"]; value: string }) =>
-      unwrap(api.PUT("/api/connections/secrets/{name}", { params: { path: { name } }, body: { value } })),
-    onSuccess: () => client.invalidateQueries({ queryKey: KEY }),
-  });
-}
+  state.keys_set.includes("PEXELS_API_KEY") || state.keys_set.includes("PIXABAY_API_KEY");
 
 export const useTestConnection = () =>
   useMutation({

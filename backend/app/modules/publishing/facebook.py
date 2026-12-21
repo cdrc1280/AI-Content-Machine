@@ -4,7 +4,8 @@ import time
 
 import httpx
 
-from app.modules.connections.vault import Secret, get_secret, require_secret, save_secret
+from app.modules.connections.keys import EnvKey, get_key, require_key
+from app.modules.connections.vault import Secret, require_secret, save_secret
 from app.modules.publishing.http import UPLOAD_TIMEOUT, call
 from app.modules.publishing.schemas import Post, Published
 from app.shared.errors import StepFailed
@@ -25,19 +26,22 @@ def connect_page(user_token: str) -> str:
             http, "Facebook token", "GET", f"{GRAPH}/oauth/access_token",
             params={
                 "grant_type": "fb_exchange_token",
-                "client_id": require_secret(Secret.FACEBOOK_APP_ID),
-                "client_secret": require_secret(Secret.FACEBOOK_APP_SECRET),
+                "client_id": require_key(EnvKey.FACEBOOK_APP_ID),
+                "client_secret": require_key(EnvKey.FACEBOOK_APP_SECRET),
                 "fb_exchange_token": user_token,
             },
         ).json()["access_token"]  # fmt: skip
         pages = call(
             http, "Facebook pages", "GET", f"{GRAPH}/me/accounts", headers=auth_header(long_lived)
         ).json()["data"]
-    wanted = get_secret(Secret.FACEBOOK_PAGE_ID)
+    wanted = get_key(EnvKey.FACEBOOK_PAGE_ID)
     matches = [p for p in pages if p["id"] == wanted] if wanted else pages
     if len(matches) != 1:
         options = ", ".join(f"{p['name']} = {p['id']}" for p in pages) or "none"
-        raise StepFailed(f"Enter the Page ID to use, then try again. Pages found: {options}")
+        raise StepFailed(
+            "Set FACEBOOK_PAGE_ID in .env to the Page to use, run: docker compose up -d, then try again."
+            f" Pages found: {options}"
+        )
     save_secret(Secret.FACEBOOK_PAGE_ID, matches[0]["id"])
     save_secret(Secret.FACEBOOK_PAGE_TOKEN, matches[0]["access_token"])
     return f"Connected to {matches[0]['name']}"

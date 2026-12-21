@@ -16,12 +16,13 @@
 - A busy server is asked again, except on requests that post or carry a file (`http.call`).
 - `publications.ai_label` says whether the platform took the AI label.
 - A drop on the request that makes a post live is `PublishUncertain`, never a plain failure (`http.call`).
-- Keys are encrypted with `data/vault.key`. The API only says which keys exist.
+- The owner's keys come only from `.env` (`connections/keys.py`, passed on by `compose.yaml`). The API says which are set, never their values, and accepts none.
+- Tokens that platforms issue at sign-in are encrypted with `data/vault.key` (`connections/vault.py`).
 - A slot runs once and is skipped if missed by more than 30 minutes (`slots.run_due_slot`).
 - The schedule starts switched off. Creating a video for an empty slot without review is a separate switch, also off.
 
 ## Traps
 - TikTok replaces its refresh token on every use.
-- Losing `vault.key` means entering every key again.
+- Losing `vault.key` means connecting every platform again.
 
 Tests: `backend/tests/test_publishing.py`, `test_schedule.py`, `test_connections.py`.

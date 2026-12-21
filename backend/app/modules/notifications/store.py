@@ -3,6 +3,7 @@
 import sqlite3
 from datetime import datetime, timedelta
 
+from app.modules.connections.keys import EnvKey, get_key
 from app.modules.connections.vault import Secret
 from app.modules.notifications import telegram
 from app.modules.notifications.schemas import Notice, NoticeKind, Notices, Preferences, TelegramState
@@ -90,7 +91,11 @@ def telegram_state() -> TelegramState:
             " ORDER BY id DESC LIMIT 1"
         ).fetchone()
     connected = telegram.is_connected()
-    return TelegramState(connected=connected, last_error=last["telegram_error"] if last and connected else None)
+    return TelegramState(
+        token_set=get_key(EnvKey.TELEGRAM_BOT_TOKEN) is not None,
+        connected=connected,
+        last_error=last["telegram_error"] if last and connected else None,
+    )
 
 
 def _preferences(conn: sqlite3.Connection) -> Preferences:
@@ -99,4 +104,5 @@ def _preferences(conn: sqlite3.Connection) -> Preferences:
 
 
 def _telegram_saved(conn: sqlite3.Connection) -> bool:
-    return conn.execute("SELECT 1 FROM secrets WHERE name = ?", (Secret.TELEGRAM_CHAT_ID,)).fetchone() is not None
+    chat = conn.execute("SELECT 1 FROM secrets WHERE name = ?", (Secret.TELEGRAM_CHAT_ID,)).fetchone()
+    return chat is not None and get_key(EnvKey.TELEGRAM_BOT_TOKEN) is not None

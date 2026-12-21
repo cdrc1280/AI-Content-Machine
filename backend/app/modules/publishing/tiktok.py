@@ -6,6 +6,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import httpx
 
+from app.modules.connections.keys import EnvKey, require_key
 from app.modules.connections.vault import Secret, require_secret, save_secret
 from app.modules.publishing.http import UPLOAD_TIMEOUT, call
 from app.modules.publishing.schemas import Post, Published, PublishUncertain
@@ -20,8 +21,8 @@ POLL_ATTEMPTS = 60
 
 def consent_url(state: str) -> str:
     query = {
-        "client_key": require_secret(Secret.TIKTOK_CLIENT_KEY),
-        "redirect_uri": require_secret(Secret.TIKTOK_REDIRECT_URI),
+        "client_key": require_key(EnvKey.TIKTOK_CLIENT_KEY),
+        "redirect_uri": require_key(EnvKey.TIKTOK_REDIRECT_URI),
         "response_type": "code",
         "scope": "user.info.basic,video.publish",
         "state": state,
@@ -43,7 +44,7 @@ def finish_consent(code: str) -> None:
             http,
             grant_type="authorization_code",
             code=code,
-            redirect_uri=require_secret(Secret.TIKTOK_REDIRECT_URI),
+            redirect_uri=require_key(EnvKey.TIKTOK_REDIRECT_URI),
         )
 
 
@@ -132,8 +133,8 @@ def _refresh(http: httpx.Client) -> str:
 
 def _token(http: httpx.Client, **grant: str) -> str:
     client = {
-        "client_key": require_secret(Secret.TIKTOK_CLIENT_KEY),
-        "client_secret": require_secret(Secret.TIKTOK_CLIENT_SECRET),
+        "client_key": require_key(EnvKey.TIKTOK_CLIENT_KEY),
+        "client_secret": require_key(EnvKey.TIKTOK_CLIENT_SECRET),
     }
     tokens = call(http, "TikTok sign-in", "POST", f"{API}/oauth/token/", data={**client, **grant}).json()
     if "access_token" not in tokens:

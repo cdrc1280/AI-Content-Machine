@@ -481,23 +481,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/connections/secrets/{name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Put Secret */
-        put: operations["put_secret_api_connections_secrets__name__put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/connections/{service}/test": {
         parameters: {
             query?: never;
@@ -1527,11 +1510,6 @@ export interface components {
             /** Command */
             command: string;
         };
-        /** BotToken */
-        BotToken: {
-            /** Token */
-            token: string;
-        };
         /** BudgetCap */
         BudgetCap: {
             /** Cap Usd */
@@ -1580,11 +1558,11 @@ export interface components {
         ClaimStatus: "supported" | "unsupported" | "contradicted" | "dropped";
         /**
          * Connections
-         * @description Only says which secrets exist. Their values never leave the server.
+         * @description Only says which keys are in .env. Their values never leave the server.
          */
         Connections: {
-            /** Saved */
-            saved: string[];
+            /** Keys Set */
+            keys_set: components["schemas"]["EnvKey"][];
             /** Connected */
             connected: string[];
             /** Youtube Redirect Uri */
@@ -1677,6 +1655,12 @@ export interface components {
          * @enum {string}
          */
         DrawingStatus: "queued" | "done" | "failed";
+        /**
+         * EnvKey
+         * @description Each value is the variable's name. compose.yaml passes the same names to the containers.
+         * @enum {string}
+         */
+        EnvKey: "PEXELS_API_KEY" | "PIXABAY_API_KEY" | "YOUTUBE_CLIENT_ID" | "YOUTUBE_CLIENT_SECRET" | "FACEBOOK_APP_ID" | "FACEBOOK_APP_SECRET" | "FACEBOOK_PAGE_ID" | "TIKTOK_CLIENT_KEY" | "TIKTOK_CLIENT_SECRET" | "TIKTOK_REDIRECT_URI" | "TELEGRAM_BOT_TOKEN";
         /** Episode */
         Episode: {
             /** Title */
@@ -1974,6 +1958,14 @@ export interface components {
             new: string;
         };
         /**
+         * PastedValue
+         * @description Used once to finish a sign-in, never saved.
+         */
+        PastedValue: {
+            /** Value */
+            value: string;
+        };
+        /**
          * Preferences
          * @description Which events are reported, per place.
          */
@@ -2250,16 +2242,6 @@ export interface components {
             facebook_caption: string;
             episode?: components["schemas"]["EpisodeNotes"] | null;
         };
-        /**
-         * Secret
-         * @enum {string}
-         */
-        Secret: "pexels_api_key" | "pixabay_api_key" | "youtube_client_id" | "youtube_client_secret" | "youtube_refresh_token" | "facebook_app_id" | "facebook_app_secret" | "facebook_page_id" | "facebook_page_token" | "tiktok_client_key" | "tiktok_client_secret" | "tiktok_redirect_uri" | "tiktok_refresh_token" | "telegram_bot_token" | "telegram_chat_id";
-        /** SecretValue */
-        SecretValue: {
-            /** Value */
-            value: string;
-        };
         /** SeriesDetail */
         SeriesDetail: {
             /** Name */
@@ -2445,6 +2427,8 @@ export interface components {
         Target: "youtube" | "youtube_shorts" | "facebook" | "facebook_reel" | "tiktok";
         /** TelegramState */
         TelegramState: {
+            /** Token Set */
+            token_set: boolean;
             /** Connected */
             connected: boolean;
             /** Last Error */
@@ -3567,41 +3551,6 @@ export interface operations {
             };
         };
     };
-    put_secret_api_connections_secrets__name__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                name: components["schemas"]["Secret"];
-            };
-            cookie?: {
-                acm_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SecretValue"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     test_connection_api_connections__service__test_post: {
         parameters: {
             query?: never;
@@ -3677,7 +3626,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SecretValue"];
+                "application/json": components["schemas"]["PastedValue"];
             };
         };
         responses: {
@@ -3743,7 +3692,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SecretValue"];
+                "application/json": components["schemas"]["PastedValue"];
             };
         };
         responses: {
@@ -4218,11 +4167,7 @@ export interface operations {
                 acm_session?: string | null;
             };
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BotToken"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

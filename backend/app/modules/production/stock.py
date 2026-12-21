@@ -6,7 +6,7 @@ from pathlib import Path
 
 import httpx
 
-from app.modules.connections.vault import Secret, get_secret
+from app.modules.connections.keys import EnvKey, get_key
 from app.modules.licenses.schemas import Asset
 from app.modules.licenses.store import require_license
 from app.shared.config import get_config
@@ -31,7 +31,7 @@ class StockClip:
 
 
 def has_stock_key() -> bool:
-    return bool(get_secret(Secret.PEXELS_API_KEY) or get_secret(Secret.PIXABAY_API_KEY))
+    return bool(get_key(EnvKey.PEXELS_API_KEY) or get_key(EnvKey.PIXABAY_API_KEY))
 
 
 def find_clips(queries: list[str], count: int, portrait: bool, used: set[str]) -> list[StockClip]:
@@ -60,7 +60,7 @@ def find_clips(queries: list[str], count: int, portrait: bool, used: set[str]) -
 
 
 def _pexels(http: httpx.Client, query: str, portrait: bool) -> list[Clip]:
-    key = get_secret(Secret.PEXELS_API_KEY)
+    key = get_key(EnvKey.PEXELS_API_KEY)
     if not key:
         return []
     reply = http.get(
@@ -82,7 +82,7 @@ def _pexels(http: httpx.Client, query: str, portrait: bool) -> list[Clip]:
 
 
 def _pixabay(http: httpx.Client, query: str, portrait: bool) -> list[Clip]:
-    key = get_secret(Secret.PIXABAY_API_KEY)
+    key = get_key(EnvKey.PIXABAY_API_KEY)
     if not key:
         return []
     reply = http.get(

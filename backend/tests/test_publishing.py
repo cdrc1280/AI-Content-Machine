@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from app.modules.connections.keys import EnvKey
 from app.modules.connections.vault import Secret, get_secret, save_secret
 from app.modules.content.catalog import styles
 from app.modules.content.schemas import Script
@@ -16,11 +17,13 @@ from app.modules.publishing.text import post_text
 
 
 @pytest.fixture
-def post(tmp_path: Path, script: Script) -> Post:
+def post(tmp_path: Path, script: Script, monkeypatch: pytest.MonkeyPatch) -> Post:
     (tmp_path / "v.mp4").write_bytes(b"x" * 100)
     (tmp_path / "t.jpg").write_bytes(b"jpg")
     for secret in Secret:
         save_secret(secret, "saved")
+    for key in EnvKey:
+        monkeypatch.setenv(key, "set")
     return Post(
         tmp_path / "v.mp4",
         tmp_path / "t.jpg",
